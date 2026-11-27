@@ -1,0 +1,180 @@
+## What Argus is
+
+Argus is two things: **the Argus server** and **argus**, its command line (the tool printing this page). The Argus server is a Node.js server (Fastify) whose features all come from modules: folders under a modules folder, each with a `package.json` whose `argus` field names the module and what it needs (other modules, the stores `postgres` and `redis`). The server finds and starts them when it starts.
+
+- The server listens on loopback, by default `127.0.0.1:7700`. A module's routes are under `/api/<module>/`.
+- Every request needs one access token (`Authorization: Bearer <token>`), except `GET /healthz`.
+- The config is one JSON file, read only when the server starts. Every module in the modules folder starts unless the config disables it (`"modules": { "<name>": { "enabled": false } }`).
+- A module that cannot start fails alone: the server and the other modules keep running, and its paths answer 503. Modules that need a failed or disabled module fail too.
+- Nothing is reloaded while the server runs. **Any change to the config or the modules folder takes a restart.**
+- `argus` is its command line. These instructions ship with it, so they match the `argus` you are running.
+
+<!-- endpoints -->
+
+## What argus does, and what it does not
+
+| Command                         | Needs the server               | Changes anything            |
+| ------------------------------- | ------------------------------ | --------------------------- |
+| `argus start`                   | starts it                      | the server's pid and log    |
+| `argus stop`                    | yes                            | stops the server            |
+| `argus restart`                 | yes                            | restarts the server         |
+| `argus logs`                    | no                             | no                          |
+| `argus serve`                   | is the server                  | no                          |
+| `argus status`                  | yes                            | no                          |
+| `argus modules`                 | no                             | no                          |
+| `argus enable <module>`         | no                             | the config file             |
+| `argus disable <module>`        | no                             | the config file             |
+| `argus skill [<module> \| all]` | for endpoints                  | no                          |
+| `argus check [<module>]`        | no (starts the modules itself) | no                          |
+| `argus settings ...`            | no                             | the config file (setting)   |
+| `argus token`                   | no                             | creates the token when none |
+| `argus version`                 | for the server's version       | no                          |
+
+`argus start` runs the server in the background and returns; `argus serve` runs it in the foreground and does not return while it runs. `stop`, `restart` and `logs` act only on a server `argus start` started. argus does not switch stores and does not change a module's settings. For those, edit the config file by hand (see below) or ask the operator.
+
+## Finding the config
+
+argus reads the config the way the server does: `--config <path>`, else the `ARGUS_CONFIG` environment variable, else `~/.config/argus/config.json` (`$XDG_CONFIG_HOME/argus/config.json` when that is set). The working folder plays no part. The default file is made from the repository's `argus.config.example.json` by the first command or start that needs it (`argus: created config file ...` on stderr), and is never replaced after. The modules are not there: they are the `modules/` folder beside the core, unless the config's `modulesDir` names another. Every command's output names the file it read (`config` line, or the `config` field in JSON; `null` means there is no file). Check it is the file you expect before you act on the output.
+
+## Read JSON, not the tables
+
+`status` and `modules` take `--json`. Parse that; the tables are for people and may change. The human output has no colour codes when it is not written to a terminal (set `NO_COLOR=1` to be sure); its icons (`●` running or starts, `✗` failed, `○` disabled) and words are plain text.
+
+`argus modules --json`: what the next start would run. No module code runs, so a module that would fail while starting shows as `starts`.
+
+```json
+{
+  "config": "/home/me/.config/argus/config.json",
+  "modulesDir": "/home/me/argus/modules",
+  "pending": ["notes: disabled in the config, failed on the server"],
+  "modules": [
+    {
+      "name": "notes",
+      "folder": "notes",
+      "version": "0.1.0",
+      "nextStart": "fails",
+      "needs": { "modules": ["hello"], "stores": ["postgres"] },
+      "error": "needs postgres, which is not enabled",
+      "restartNeeded": true
+    }
+  ]
+}
+```
+
+`nextStart` is `starts`, `disabled` or `fails`; `error` is there only with `fails`. When the server of the config answers, `pending` lists what a restart would change (empty: it runs this config) and `restartNeeded` marks each module concerned; with no server answering, `pending` is `null` and every `restartNeeded` is `false`.
+
+`argus status --json`: what the running server runs, and what in the config it does not run yet.
+
+```json
+{
+  "server": "http://127.0.0.1:7700",
+  "config": "/home/me/.config/argus/config.json",
+  "status": {
+    "version": "0.1.0",
+    "stores": { "postgres": false, "redis": false },
+    "modules": [
+      {
+        "name": "hello",
+        "folder": "hello",
+        "version": "0.1.0",
+        "state": "running",
+        "needs": { "modules": [], "stores": [] }
+      }
+    ]
+  },
+  "pending": ["hello: disabled in the config, running on the server"]
+}
+```
+
+`state` is `running`, `failed`, `disabled` or `pending`; `error` is there with `failed`. `pending` lists what a restart would change: a store switched, a module enabled or disabled, a module folder added or removed. An empty `pending` means the server runs the config as it is.
+
+## Exit codes and messages
+
+- `0`: done. Warnings about the modules folder or the config go to stderr as `argus: warning: ...` and do not change the exit code.
+- `1`: refused. One line on stderr, `argus: <reason>`. Nothing was changed.
+- `2`: wrong command line.
+
+| Message (after `argus: `)                                                    | What it means, what to do                                                                     |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `no token in <dir>: no server has started with this config`                  | The server never ran with this config. Wrong `--config`, or start the server first.           |
+| `no server is listening at <host:port>: is it running, ...`                  | The server is down, or runs with another config. Use `argus modules` to see the plan offline. |
+| `the server at <host:port> refused the token in <file>: ...`                 | Something listens there, but with another state folder: you have the wrong config.            |
+| `no module named "<x>" in <dir> (it has a, b)`                               | Typo, or the wrong modules folder. The list shows the names there are.                        |
+| `unknown config key "<key>"`, `"<key>" must be ...`, `... is not valid JSON` | The config file is broken; the server would refuse to start too. Fix the file.                |
+
+## Learn what a module offers
+
+Before you call a module, ask what it has. This page lists every endpoint in a line. `argus skill <module>` gives one module in full: what it does, its version, author and repository, its state, where it is served, its `MODULE.md` (purpose, problem, examples, API for other modules, storage, failure modes, security), its settings from the schema, and every endpoint with what it does, what it takes (path parameters, query, headers, JSON body) and what it answers, per status, as short types with examples. `argus skill all` prints this page and then every module in full, in one message. `--json` gives the server's own answers (`GET /core/skill` and `GET /core/skill/<module>`), with the full JSON schemas. Read them rather than guessing URLs or bodies.
+
+- Endpoints are known only from a running server: they are the routes the module added while it started. "Not known" means the module is disabled or failed before its code ran. Without a server, this page still has these instructions and the module list from the modules folder.
+- Without argus, any HTTP client gets the same: `curl -s -H "Authorization: Bearer $(argus token)" http://127.0.0.1:7700/core/skill/<module>`.
+- `argus: the server at ... runs an older argus that has no GET /core/skill...`: the server started before these routes existed. Restart it (ask first if you did not start it).
+- `argus modules --json` gives each module's `description` without a server.
+
+## Workflows
+
+### See what runs and why something failed
+
+1. `argus status --json`. If it exits 1 because no server answers, run `argus modules --json` for the plan without a server.
+2. For each module with `state` `failed` (or `nextStart` `fails`), read `error`. Common ones:
+   - `needs postgres, which is not enabled` / `needs redis, ...`: the store is off in the config. See "Edit the config by hand".
+   - `needs module "<x>", which is missing|disabled|failed`: fix or enable `<x>` first; this module follows it.
+   - `start failed: ...` (a throw, or `did not finish starting within <n> ms`): the module's own code failed. Read the server's log (JSON lines on its stdout) for the stack.
+3. If `pending` is not empty, the server is behind its config: a restart applies it.
+
+### Turn a module off or on
+
+1. `argus disable <module>` (or `enable`). Read the `on the next start:` lines: they list every module whose next start changes, including the modules that need this one and will now fail.
+2. If a module you did not mean to touch is listed, undo with the opposite command.
+3. The change applies on the next restart; the command's last lines say what applies it: `↻ restart needed to apply it: argus restart` (a server from `argus start`), a server started some other way that must be stopped and started again, or `○ the server is not running`. Restarting is the operator's call: ask before you restart a server you did not start.
+4. With the setting `autoRestart` on (`argus settings autoRestart on`; off by default), `enable` and `disable` restart a server from `argus start` at once and print `autoRestart is on: restarting the background server`, then the new module table. Check `argus settings autoRestart` before you change a module on a server others use: with it on, the change is live at once.
+5. After the restart, `argus status --json` must show an empty `pending`.
+
+### Run, restart and stop the server
+
+Prefer the background commands: they return, and they say whether the start worked.
+
+- `argus start`: starts the server in the background and returns once it listens, printing `✓ started the server in the background (pid N)`, its address, its log file and the module table; exit 0. A start that fails exits 1 with the server's own reason, `argus: <reason>` (`cannot listen on <host:port>: address already in use` means something else listens there). It refuses when a server it started for this config still runs.
+- `argus restart`: stops that server and starts it again: this is how an `enable` or `disable` takes effect. Then `argus status --json` must show an empty `pending`.
+- `argus stop`: SIGTERM, then waits until the server has stopped cleanly; `○ no server started with argus start is running for this config` (exit 0) when there is none.
+- `argus logs`: the last lines of its log (`-n <lines>`, default 40); `-f` keeps printing until interrupted, so do not run `-f` without a time limit. Piped or with `--json` the lines are the server's raw JSON lines.
+
+The background server's files are in the config's `stateDir`: `server.pid` and `server.log` (the log of the start before is `server.log.1`). `argus status` shows the pid under `process`, and in JSON as `background` (`null` when the server was not started with `argus start`).
+
+`argus serve` runs the same server in the foreground instead, logging to its terminal until SIGINT or SIGTERM; `stop`, `restart` and `logs` do not see a server started that way. Stopping a server is the operator's call: ask before you stop or restart one you did not start.
+
+### Edit the config by hand
+
+For what argus does not change (stores, settings, the port), edit the JSON file, then run `argus modules` to check it: it reads the file exactly as the server will and exits 1, naming the problem, if the server would refuse it. Keys:
+
+```json
+{
+  "listen": { "host": "127.0.0.1", "port": 7700 },
+  "postgres": { "enabled": true, "url": "postgres://argus:argus@127.0.0.1:55432/argus" },
+  "redis": { "enabled": true, "url": "redis://127.0.0.1:56379" },
+  "modules": { "hello": { "settings": { "greeting": "hi" } }, "notes": { "enabled": false } }
+}
+```
+
+Unknown keys are refused. Postgres and Redis come from `docker compose up -d --wait` in the repository.
+
+### Call a module's API
+
+```sh
+curl -s -H "Authorization: Bearer $(argus token)" http://127.0.0.1:7700/api/hello/
+```
+
+Errors come in Fastify's shape, `{ "statusCode", "code", "error", "message" }`. `code` `ARGUS_UNAUTHORIZED` (401) is a missing or wrong token; `ARGUS_MODULE_FAILED` and `ARGUS_MODULE_DISABLED` (503) mean the module is not running: `argus status` says why.
+
+### Write or change a module
+
+The rules are `docs/module-contract.md` in the repository: read it before you write module code. In short: `package.json` with `description` (one sentence), `version` (semver), `argus.name`, `argus.core` (the core versions it works with, `^0.2.0`), `argus.needs.modules` as `{ "<module>": "<range>" }`; a `settings` schema export; `schema.description` on every route and `examples` on body and answer schemas; and `MODULE.md`, written with the `argus-module-docs` skill (`.claude/skills/argus-module-docs/SKILL.md`).
+
+Then run `argus check <module>`. It starts the modules of the config in its own process, listening nowhere, and lists errors (exit code 1: the module breaks the contract and will not load), warnings (`MODULE.md` missing or without a required section) and tips. `--json` gives `{ ok, modules: [{ name, version, errors, warnings, tips }], skipped }`; `skipped` names the modules the config disables, which a check of every module leaves out. A module reported as `not started (needs postgres, which is not enabled)` was not checked past its manifest; that is the config, not the module.
+
+## Rules
+
+- **The token is a secret.** Use it inline, as in `$(argus token)`. Do not print it, write it into files, commit it, or paste it into a chat or a log.
+- `argus token` creates a token when there is none. Do not run it just to check whether a server has started; `argus status` answers that without creating anything.
+- Change module switches with `argus enable` / `argus disable`, not by editing the file: they check the result and tell you what else changes.
+- Do not stop or restart a server you did not start without asking.

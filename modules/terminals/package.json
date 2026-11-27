@@ -1,0 +1,20 @@
+{
+  "name": "argus-module-terminals",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Terminals that stay alive, from herdr-core: every hc method over HTTP, a terminal's screen and the terminals' changes over WebSockets, and the same for other modules.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hundredeyed/argus",
+    "directory": "modules/terminals"
+  },
+  "type": "module",
+  "dependencies": {
+    "ajv": "^8.20.0"
+  },
+  "argus": {
+    "name": "terminals",
+    "core": "^0.2.0",
+    "updated": "2026-11-24"
+  }
+}

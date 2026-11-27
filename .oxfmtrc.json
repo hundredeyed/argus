@@ -1,0 +1,9 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "semi": false,
+  "singleQuote": true,
+  "embeddedLanguageFormatting": "off",
+  "sortImports": {},
+  "ignorePatterns": [".claude/skills/**", "docs/superpowers/**", "research_notes/**", "reports/**", "skills-lock.json"]
+}

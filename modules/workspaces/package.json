@@ -1,0 +1,20 @@
+{
+  "name": "argus-module-workspaces",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Workspaces from hvm: Firecracker microVMs on any hvm host, applied from hvm.yaml and a Dockerfile, run, stopped, snapshotted, and commands run in them.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hundredeyed/argus",
+    "directory": "modules/workspaces"
+  },
+  "type": "module",
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "argus": {
+    "name": "workspaces",
+    "core": "^0.2.0",
+    "updated": "2026-11-24"
+  }
+}

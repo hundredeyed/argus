@@ -1,0 +1,22 @@
+{
+  "name": "argus-module-files",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Files and their git changes, here or on any machine herdr-core reaches: a folder's entries, a file, what git sees changed, and a change's diff.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hundredeyed/argus",
+    "directory": "modules/files"
+  },
+  "type": "module",
+  "argus": {
+    "name": "files",
+    "core": "^0.2.0",
+    "updated": "2026-11-24",
+    "needs": {
+      "modules": {
+        "terminals": "^0.2.0"
+      }
+    }
+  }
+}
