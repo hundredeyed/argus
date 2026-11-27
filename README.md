@@ -170,9 +170,8 @@ Three routes of the core describe what runs. All need the token.
 
 ## The modules
 
-Three modules come with the server, in `modules/`; more live in repositories of their own and are installed with `argus install` (see "The argus command"). Each is described in full by its `MODULE.md` and by `argus skill <module>`.
+Two modules come with the server, in `modules/`; more live in repositories of their own and are installed with `argus install` (see "The argus command"). Each is described in full by its `MODULE.md` and by `argus skill <module>`.
 
-- **`workspaces`**: workspaces from [hvm](https://github.com/kenaucly/hvm), Firecracker microVMs built from a Dockerfile, on any host hvm knows. The hosts are hvm's own contexts (`hvm context ls`): every request picks one with `?context=`, else the current one, and `PUT /api/workspaces/contexts/current` switches it, for the hvm command line too. hvmd is reached as hvm reaches it, over `ssh -T HOST hvm dial-stdio`, with the ssh keys of the user the server runs as. `POST /api/workspaces/apply` takes `hvm.yaml` and `Dockerfile.hvm` as text and runs `hvm apply` on them; `/api/workspaces/ws/<name>/...` inspects, starts, stops, suspends, restores and removes a workspace, and runs commands in it (`exec`, and a WebSocket with a terminal); snapshots, secrets and the console log too. Other modules get the same as `app.modules.workspaces`.
 - **`hello`** and **`notes`**: the worked examples for module authors: a greeting and an echo WebSocket, and notes kept in Postgres.
 
 Installed with `argus install`, each from its own repository at [hundredeyed](https://github.com/hundredeyed):
@@ -180,11 +179,13 @@ Installed with `argus install`, each from its own repository at [hundredeyed](ht
 - **`terminals`** ([argus-terminals](https://github.com/hundredeyed/argus-terminals)): terminals that stay alive, from [herdr-core](https://github.com/herdrdev/herdr-core), every herdr-core method a route, and the ACP agents that work in them. It needs herdr-core running.
 - **`files`** ([argus-files](https://github.com/hundredeyed/argus-files)): folders, files and their git changes on any machine herdr-core reaches. It needs `terminals`.
 - **`journal`** ([argus-journal](https://github.com/hundredeyed/argus-journal)): a record of the prompts sent to AI agents and of their answers, in Postgres, the ACP agents' conversations among them. It needs `terminals` and Postgres.
+- **`workspaces`** ([argus-workspaces](https://github.com/hundredeyed/argus-workspaces)): workspaces from [hvm](https://github.com/kenaucly/hvm), on this machine or any host hvm reaches over ssh: applied from `hvm.yaml` and a Dockerfile, started, stopped, snapshotted, with commands and a terminal in them.
 
 ```sh
 argus install hundredeyed/argus-terminals
 argus install hundredeyed/argus-files
 argus install hundredeyed/argus-journal
+argus install hundredeyed/argus-workspaces
 ```
 
 ## The argus command
