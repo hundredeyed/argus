@@ -1,10 +1,9 @@
 // What a module says about itself: its description, a description for every route, and GET /core/skill[/<module>].
 import assert from 'node:assert/strict'
-import path from 'node:path'
 import { test } from 'node:test'
 
 import { buildServer } from '../src/server.ts'
-import { TOKEN, UNAUTHORIZED, get, makeModules, refusal, status, testConfig } from './helpers.ts'
+import { TOKEN, UNAUTHORIZED, coreModules, get, makeModules, refusal, status, testConfig } from './helpers.ts'
 
 test('a module route without a description fails the module, naming the route; the others run', async () => {
   const modulesDir = await makeModules({
@@ -103,7 +102,7 @@ test('GET /core/skill/<module> lists every endpoint once, with its description a
 
 test("GET /core/skill lists the core's endpoints, each described, and every module in a line", async () => {
   const app = await buildServer({
-    config: testConfig({ modulesDir: path.join(import.meta.dirname, '..', 'modules') }),
+    config: testConfig({ modulesDir: coreModules() }),
     token: TOKEN,
   })
   try {
@@ -117,12 +116,8 @@ test("GET /core/skill lists the core's endpoints, each described, and every modu
     assert.deepEqual(
       skill.modules.map((m: { name: string; state: string; endpoints: number }) => [m.name, m.state, m.endpoints]),
       [
-        ['files', 'running', 5],
         ['hello', 'running', 2],
-        ['journal', 'failed', 0],
         ['notes', 'failed', 0],
-        // No herdr-core here: its routes come from the API the module ships, and answer 503.
-        ['terminals', 'running', 46],
         // It reaches hvm only when asked: it runs without one.
         ['workspaces', 'running', 21],
       ],

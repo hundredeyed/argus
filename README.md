@@ -170,20 +170,22 @@ Three routes of the core describe what runs. All need the token.
 
 ## The modules
 
-Five modules come with the server, in `modules/`. Each is described in full by its `MODULE.md` and by `argus skill <module>`.
+Three modules come with the server, in `modules/`; more live in repositories of their own and are installed with `argus install` (see "The argus command"). Each is described in full by its `MODULE.md` and by `argus skill <module>`.
 
-- **`terminals`**: terminals that stay alive, from [herdr-core](https://github.com/herdrdev/herdr-core) (`hc`). Every herdr-core method is a route, `POST /api/terminals/<method>`, whose body is the method's params and whose description and schemas are herdr-core's own; a terminal's screen (`GET /api/terminals/terminal.attach`) and the terminals' changes (`GET /api/terminals/events.subscribe`) are WebSockets. Other modules get the same as `app.modules.terminals` (`call`, `events`, `attach`), and `onCall` tells them of every answered call. The terminals live in herdr-core, so they outlive a restart of the Argus server.
 - **`workspaces`**: workspaces from [hvm](https://github.com/kenaucly/hvm), Firecracker microVMs built from a Dockerfile, on any host hvm knows. The hosts are hvm's own contexts (`hvm context ls`): every request picks one with `?context=`, else the current one, and `PUT /api/workspaces/contexts/current` switches it, for the hvm command line too. hvmd is reached as hvm reaches it, over `ssh -T HOST hvm dial-stdio`, with the ssh keys of the user the server runs as. `POST /api/workspaces/apply` takes `hvm.yaml` and `Dockerfile.hvm` as text and runs `hvm apply` on them; `/api/workspaces/ws/<name>/...` inspects, starts, stops, suspends, restores and removes a workspace, and runs commands in it (`exec`, and a WebSocket with a terminal); snapshots, secrets and the console log too. Other modules get the same as `app.modules.workspaces`.
-- **`journal`**: a record of the prompts sent to AI agents and of their answers, in Postgres. Every `terminal.send` through `terminals` is recorded before the send answers, with the terminal and its labels `agent` and `project`; a client may also post a prompt (`POST /api/journal/prompts`), and posts each answer as it gets it (`POST /api/journal/responses`, `replyTo` naming the prompt); the journal keeps the text, its size in bytes and characters, the time, the agent, the project, the terminal and any `meta`, and gives them back newest first, filtered by those, a page at a time (`GET /api/journal/entries`), or one prompt with its answers (`GET /api/journal/entries/<id>`). It also records the conversations of the ACP agents of `terminals` itself, turn by turn, and lists them as sessions (`GET /api/journal/sessions`, then `GET /api/journal/entries?session=<id>`), which stay after an agent is forgotten. It does not read answers off the screen. It needs Postgres and the `terminals` module.
 - **`hello`** and **`notes`**: the worked examples for module authors: a greeting and an echo WebSocket, and notes kept in Postgres.
 
-The terminals module needs herdr-core running (`hc server start`; it starts on first use of `hc`). It reaches the socket `hc` itself uses (`HC_SOCKET`, else `$XDG_RUNTIME_DIR/herdr-core/<session>.sock`, else `~/.local/state/herdr-core/<session>/<session>.sock`, the session from `HC_SESSION` or `default`); its settings name another:
+Installed with `argus install`, each from its own repository at [hundredeyed](https://github.com/hundredeyed):
 
-```json
-{ "modules": { "terminals": { "settings": { "session": "work" } } } }
+- **`terminals`** ([argus-terminals](https://github.com/hundredeyed/argus-terminals)): terminals that stay alive, from [herdr-core](https://github.com/herdrdev/herdr-core), every herdr-core method a route, and the ACP agents that work in them. It needs herdr-core running.
+- **`files`** ([argus-files](https://github.com/hundredeyed/argus-files)): folders, files and their git changes on any machine herdr-core reaches. It needs `terminals`.
+- **`journal`** ([argus-journal](https://github.com/hundredeyed/argus-journal)): a record of the prompts sent to AI agents and of their answers, in Postgres, the ACP agents' conversations among them. It needs `terminals` and Postgres.
+
+```sh
+argus install hundredeyed/argus-terminals
+argus install hundredeyed/argus-files
+argus install hundredeyed/argus-journal
 ```
-
-Without herdr-core at start, the module still starts, on the copy of herdr-core's API it ships (0.1.21): its routes answer 503 `TERMINALS_UNAVAILABLE` until herdr-core is there, and it connects on its own, every `reconnectMs` (1 s). A connection lost later comes back the same way. Anyone with the token gets the user's shell through this module, as anyone who can reach herdr-core's socket does.
 
 ## The argus command
 

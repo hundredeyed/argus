@@ -1,8 +1,8 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  // Claude Code runs the scripts under .claude/hooks; .claude/settings.json names them. The terminals module's
-  // integration tests are run by hand against a real hc (see the file), so nothing imports them.
-  "ignore": [".claude/**", "modules/terminals/integration/**", "modules/workspaces/integration/**"],
+  // Claude Code runs the scripts under .claude/hooks; .claude/settings.json names them. The workspaces module's
+  // integration tests are run by hand against a real hvm host (see the file), so nothing imports them.
+  "ignore": [".claude/**", "modules/workspaces/integration/**"],
   // @fastify/websocket's types import 'ws' but do not bring its types along; without them a socket is `any`.
   "ignoreDependencies": ["@types/ws"],
 }

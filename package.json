@@ -3,7 +3,9 @@
   "version": "0.2.0",
   "private": true,
   "workspaces": [
-    "modules/*",
+    "modules/hello",
+    "modules/notes",
+    "modules/workspaces",
     "cli"
   ],
   "type": "module",
@@ -12,6 +14,7 @@
     "token": "node src/main.ts token",
     "pretest": "node -e \"require('node:fs').rmSync('test/.tmp', { recursive: true, force: true })\"",
     "test": "node --test --test-concurrency=1 \"test/**/*.test.ts\"",
+    "test:modules": "node --test --test-concurrency=1 \"modules/*/test/**/*.test.ts\"",
     "check": "tsc --noEmit",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
