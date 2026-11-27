@@ -157,7 +157,9 @@ With that, the answer is `{ "message": "hi, notes" }`.
   answer 503 with `ARGUS_MODULE_FAILED`.
 - **Bad input**: no token answers 401 (`ARGUS_UNAUTHORIZED`). A body without `text`, with an empty `text`, with more
   than 10,000 characters, or that is not a JSON object answers 400 (`FST_ERR_VALIDATION`); invalid JSON answers 400
-  (`FST_ERR_CTP_INVALID_JSON_BODY`). Properties other than `text` are dropped, not refused, and a number given as
+  (`FST_ERR_CTP_INVALID_JSON_BODY`). A body sent without a content type, or with one other than `application/json` or
+  `text/plain` (curl's `-d` alone sends `application/x-www-form-urlencoded`), answers 415
+  (`FST_ERR_CTP_INVALID_MEDIA_TYPE`); a `text/plain` body is not a JSON object and answers 400. Properties other than `text` are dropped, not refused, and a number given as
   `text` is saved as a string: that is how the core's validator is set.
 - **Limits**: a note through the endpoint is at most 10,000 characters. There is no limit on the number of notes, and
   `GET /api/notes/` and `list()` return all of them in one answer, with no paging.

@@ -62,9 +62,9 @@ const COMMAND_HELP = [
     'start the modules here, listening nowhere, and check each against docs/module-contract.md (exit 1 on errors)',
   ],
   [
-    'skill [<module>]',
+    'skill [<module> | all]',
     "a module's endpoints, for agents",
-    'what a module does and every endpoint it has, as Markdown (from the running server); without a module, an overview',
+    'what a module does and every endpoint it has, as Markdown (from the running server); without a module, an overview; all: the overview and every module',
   ],
   [
     'settings [<name> [on|off]]',
@@ -81,7 +81,7 @@ const COMMAND_HELP = [
 
 const OPTION_HELP = [
   ['--config <path>', 'the config file, as for the server; else ARGUS_CONFIG, else ~/.config/argus/config.json'],
-  ['--json', 'status, modules, skill and check: print JSON; logs: the raw JSON lines'],
+  ['--json', 'status, modules, skill, check and version: print JSON; logs: the raw JSON lines'],
   ['-f, --follow', 'logs: keep printing new lines until Ctrl-C'],
   ['-n, --lines <n>', 'logs: how many of the last lines to print first (40)'],
   ['--dry-run', 'update: what it would update, and why not; nothing is changed'],

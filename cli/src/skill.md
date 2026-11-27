@@ -17,7 +17,7 @@ Argus is two things: **the Argus server** and **argus**, its command line (the t
 | -------------------------------- | ------------------------------ | ----------------------------------- |
 | `argus start`                    | starts it                      | the server's pid and log            |
 | `argus stop`                     | yes                            | stops the server                    |
-| `argus restart`                  | yes                            | restarts the server                 |
+| `argus restart`                  | starts it when none runs       | restarts the server                 |
 | `argus logs`                     | no                             | no                                  |
 | `argus serve`                    | is the server                  | no                                  |
 | `argus status`                   | yes                            | no                                  |
@@ -37,11 +37,11 @@ Argus is two things: **the Argus server** and **argus**, its command line (the t
 
 ## Finding the config
 
-argus reads the config the way the server does: `--config <path>`, else the `ARGUS_CONFIG` environment variable, else `~/.config/argus/config.json` (`$XDG_CONFIG_HOME/argus/config.json` when that is set). The working folder plays no part. The default file is made from the repository's `argus.config.example.json` by the first command or start that needs it (`argus: created config file ...` on stderr), and is never replaced after. The modules are not there: they are the `modules/` folder beside the core, unless the config's `modulesDir` names another. Every command's output names the file it read (`config` line, or the `config` field in JSON; `null` means there is no file). Check it is the file you expect before you act on the output.
+argus reads the config the way the server does: `--config <path>`, else the `ARGUS_CONFIG` environment variable, else `~/.config/argus/config.json` (`$XDG_CONFIG_HOME/argus/config.json` when that is set). The working folder plays no part. The default file is made from the repository's `argus.config.example.json` by the first command or start that needs it (`argus: created config file ...` on stderr), and is never replaced after. The modules are not there: they are the `modules/` folder beside the core, unless the config's `modulesDir` names another. `status` and `modules` name the file they read (a `config` line, or the `config` field in JSON; `none: the defaults apply`, or `null`, means there is no file), and `check` names the modules folder it checked (`modulesDir` in JSON); `enable`, `disable`, `install`, `remove` and `settings` name the file they write. Check it is the file you expect before you act on the output.
 
 ## Read JSON, not the tables
 
-`status` and `modules` take `--json`. Parse that; the tables are for people and may change. The human output has no colour codes when it is not written to a terminal (set `NO_COLOR=1` to be sure); its icons (`●` running or starts, `✗` failed, `○` disabled) and words are plain text.
+`status`, `modules`, `check`, `skill` and `version` take `--json` (`logs --json` prints the server's raw JSON lines). Parse that; the tables are for people and may change. `argus version --json` is `{ "argus": "0.2.0", "server": { "version": "0.2.0", "url": "http://127.0.0.1:7700" }, "node": "26.13.0" }`, with `server` `null` when no server of the config answers. The human output has no colour codes when it is not written to a terminal (set `NO_COLOR=1` to be sure); its icons (`●` running or starts, `✗` failed, `○` disabled) and words are plain text.
 
 `argus modules --json`: what the next start would run. No module code runs, so a module that would fail while starting shows as `starts`.
 
@@ -49,12 +49,13 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
 {
   "config": "/home/me/.config/argus/config.json",
   "modulesDir": "/home/me/argus/modules",
-  "pending": ["notes: disabled in the config, failed on the server"],
+  "pending": ["notes: enabled in the config, disabled on the server"],
   "modules": [
     {
       "name": "notes",
       "folder": "notes",
-      "version": "0.1.0",
+      "version": "0.2.0",
+      "description": "Short text notes kept in Postgres and counted in Redis when it is there, with add() and list() for other modules: the worked example of a module that uses the stores.",
       "nextStart": "fails",
       "needs": { "modules": ["hello"], "stores": ["postgres"] },
       "error": "needs postgres, which is not enabled",
@@ -73,14 +74,19 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
 {
   "server": "http://127.0.0.1:7700",
   "config": "/home/me/.config/argus/config.json",
+  "background": {
+    "pid": 64080,
+    "log": "/home/me/.local/state/argus-server/server.log",
+    "startedAt": "2026-11-27T23:18:58.515Z"
+  },
   "status": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "stores": { "postgres": false, "redis": false },
     "modules": [
       {
         "name": "hello",
         "folder": "hello",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "state": "running",
         "needs": { "modules": [], "stores": [] }
       }
@@ -90,12 +96,12 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
 }
 ```
 
-`state` is `running`, `failed`, `disabled` or `pending`; `error` is there with `failed`. `pending` lists what a restart would change: a store switched, a module enabled or disabled, a module folder added or removed. An empty `pending` means the server runs the config as it is.
+`background` is the server `argus start` started (`null` when it was started some other way). `state` is `running`, `failed`, `disabled` or `pending`; `error` is there with `failed`. `pending` lists what a restart would change: a store switched, a module enabled or disabled, a module folder added or removed. An empty `pending` means the server runs the config as it is.
 
 ## Exit codes and messages
 
 - `0`: done. Warnings about the modules folder or the config go to stderr as `argus: warning: ...` and do not change the exit code.
-- `1`: refused. One line on stderr, `argus: <reason>`. Nothing was changed.
+- `1`: refused. One line on stderr, `argus: <reason>`. Nothing was changed, with two exceptions: `argus install` alone exits 1 when some module could not be installed, after installing the ones that could (each failure is a `✗ <module>: <why>` line); and a `start` or `restart` that gives up waiting (`the server (pid N) has not listened after ...`) leaves that server running: `argus logs` shows how it goes.
 - `2`: wrong command line.
 
 | Message (after `argus: `)                                                    | What it means, what to do                                                                     |
@@ -110,7 +116,7 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
 
 ## Learn what a module offers
 
-Before you call a module, ask what it has. This page lists every endpoint in a line. `argus skill <module>` gives one module in full: what it does, its version, author and repository, its state, where it is served, its `MODULE.md` (purpose, problem, examples, API for other modules, storage, failure modes, security), its settings from the schema, and every endpoint with what it does, what it takes (path parameters, query, headers, JSON body) and what it answers, per status, as short types with examples. `argus skill all` prints this page and then every module in full, in one message. `--json` gives the server's own answers (`GET /core/skill` and `GET /core/skill/<module>`), with the full JSON schemas. Read them rather than guessing URLs or bodies.
+Before you call a module, ask what it has. This page lists every endpoint in a line. `argus skill <module>` gives one module in full: what it does, its version, author and repository, its state, where it is served, its `MODULE.md` (purpose, problem, examples, API for other modules, storage, failure modes, security), its settings from the schema, and every endpoint with what it does, what it takes (path parameters, query, headers, JSON body) and what it answers, per status, as short types with examples. `argus skill all` prints this page and then every module in full, in one message. `--json` gives the server's own answers, with the full JSON schemas: `argus skill <module> --json` is `GET /core/skill/<module>`; `argus skill --json` is `{ "server", "index" }`, `index` being `GET /core/skill`, and `argus skill all --json` adds `modules`, every module's answer. Without a server, `argus skill --json` and `argus skill all --json` give `{ "server": null, "reason", "modules" }`, the modules from the modules folder, and `argus skill all` prints this page with no module in full. Read them rather than guessing URLs or bodies.
 
 - Endpoints are known only from a running server: they are the routes the module added while it started. "Not known" means the module is disabled or failed before its code ran. Without a server, this page still has these instructions and the module list from the modules folder.
 - Without argus, any HTTP client gets the same: `curl -s -H "Authorization: Bearer $(argus token)" http://127.0.0.1:7700/core/skill/<module>`.
@@ -124,8 +130,11 @@ Before you call a module, ask what it has. This page lists every endpoint in a l
 1. `argus status --json`. If it exits 1 because no server answers, run `argus modules --json` for the plan without a server.
 2. For each module with `state` `failed` (or `nextStart` `fails`), read `error`. Common ones:
    - `needs postgres, which is not enabled` / `needs redis, ...`: the store is off in the config. See "Edit the config by hand".
-   - `needs module "<x>", which is missing|disabled|failed`: fix or enable `<x>` first; this module follows it.
-   - `start failed: ...` (a throw, or `did not finish starting within <n> ms`): the module's own code failed. Read the server's log (JSON lines on its stdout) for the stack.
+   - `needs module "<x>", which is missing`, `needs module "<x>", which is disabled` or `needs module "<x>", which failed`: install, enable or fix `<x>` first; this module follows it.
+   - `needs module "<x>" <range>, which is <version>`: the module there is a version this one does not take. `argus update` (for installed modules) moves them to versions that fit.
+   - `needs argus <range>, and this core is <version>`: the module is written for another version of the server.
+   - `invalid settings: ...`: its settings in the config do not fit its settings schema (`argus skill <module>` lists them). See "Edit the config by hand".
+   - `import failed: ...` or `start failed: ...` (its code threw while loading or starting), `did not finish starting within <n> ms` (it took longer than the config's `moduleTimeoutMs`): the module's own code failed. The server's log (JSON lines on its stdout; `argus logs` for a server from `argus start`) has a `module failed` line with the same `error` message, no stack.
 3. If `pending` is not empty, the server is behind its config: a restart applies it.
 
 ### Turn a module off or on
@@ -140,12 +149,12 @@ Before you call a module, ask what it has. This page lists every endpoint in a l
 
 A module may live in a git repository of its own (named `argus-<module>`). `argus install` clones it into the modules folder and records where it came from in the config (`"modules": { "<name>": { "source": "..." } }`); the core's git ignores what it installs.
 
-- `argus install <source>`: `owner/repo` (GitHub, over ssh), a git URL, or a path, with `@<version>` (exactly that one, a tag `v<version>`: it is pinned), `@<range>` (`@^0.2`: the newest in it), `@<branch>` (follows the branch), or nothing (the newest version). Versions are the repository's tags.
+- `argus install <source>`: `owner/repo` (GitHub, over ssh), a git URL, or a path, with `@<version>` (exactly that one, a tag `v<version>`: it is pinned), `@<range>` (`@^0.2`: the newest in it), `@<branch>` (follows the branch), or nothing (the newest version; with no version tag, or only prerelease ones, the head of the default branch). Versions are the repository's tags.
 - It takes the newest version that breaks nothing: this core is one its `argus.core` takes, the modules it needs are there in versions it takes, and every module that needs it takes its version. A newer one that fails is skipped with a `! <version> not taken: <why>` line. When none fits, nothing is changed and it says why; a module it needs that is missing is named with the command that installs it.
 - It then checks the module against the contract, as `argus check` does; one that breaks it is not installed, and the version there before stays.
 - `argus install` alone installs every module the config has a `source` for and the modules folder lacks: a new machine, or a folder cleared.
 - `argus update` moves every installed module to the newest version its source allows that breaks no module, moving two together when they work only in their new versions together. `argus update <module>` moves that one only. Each row says `updated to`, `up to date`, `stays at` with the reasons under it (`└ dep needs base ^0.1.0: 0.2.0 would break it`, `└ 0.3.0 is outside owner/repo@^0.2`), `pinned at` (a source with an exact version) or `has local changes`. `--dry-run` prints the same and changes nothing. Run it first when the operator asks what an update would do.
-- `argus remove <module>` deletes a module installed with install and its config entry, its settings with it. It refuses while another module needs it: remove that one first.
+- `argus remove <module>` deletes a module installed with install and its config entry, its settings with it. It refuses while another module needs it (remove that one first), and when the module's folder has changes of its own (commit or discard them first).
 - All three take a restart to apply (or restart at once with `autoRestart` on), as `enable` does. Installing a module runs its code in the server with the server's rights: install only from sources the operator trusts.
 
 ### Run, restart and stop the server
@@ -174,7 +183,7 @@ For what argus does not change (stores, settings, the port), edit the JSON file,
 }
 ```
 
-Unknown keys are refused. Postgres and Redis come from `docker compose up -d --wait` in the repository.
+The other keys: `stateDir` (the token, and `server.pid` and `server.log`; default `~/.local/state/argus-server`), `modulesDir` (default: `modules/` beside the core), `moduleTimeoutMs` (how long a module may take to start, default 10000), `shutdownTimeoutMs` (how long a stop may take, default 10000), `autoRestart` (read by argus only: set it with `argus settings`), and `modules.<name>.source` (where `argus install` took the module from: leave it to install, update and remove). Relative paths are taken from the config file's folder. Unknown keys are refused. Postgres and Redis come from `docker compose up -d --wait` in the repository.
 
 ### Call a module's API
 
@@ -188,7 +197,7 @@ Errors come in Fastify's shape, `{ "statusCode", "code", "error", "message" }`. 
 
 The rules are `docs/module-contract.md` in the repository: read it before you write module code. In short: `package.json` with `description` (one sentence), `version` (semver), `argus.name`, `argus.core` (the core versions it works with, `^0.2.0`), `argus.needs.modules` as `{ "<module>": "<range>" }`; a `settings` schema export; `schema.description` on every route and `examples` on body and answer schemas; and `MODULE.md`, written with the `argus-module-docs` skill (`.claude/skills/argus-module-docs/SKILL.md`).
 
-Then run `argus check <module>`. It starts the modules of the config in its own process, listening nowhere, and lists errors (exit code 1: the module breaks the contract and will not load), warnings (`MODULE.md` missing or without a required section) and tips. `--json` gives `{ ok, modules: [{ name, version, errors, warnings, tips }], skipped }`; `skipped` names the modules the config disables, which a check of every module leaves out. A module reported as `not started (needs postgres, which is not enabled)` was not checked past its manifest; that is the config, not the module.
+Then run `argus check <module>`. It starts the modules of the config in its own process, listening nowhere, and lists errors (exit code 1: the module breaks the contract and will not load), warnings (`MODULE.md` missing or without a required section) and tips. `--json` gives `{ modulesDir, ok, modules: [{ name, version, errors, warnings, tips }], skipped }`; `skipped` names the modules the config disables, which a check of every module leaves out. A module reported as `not started (needs postgres, which is not enabled)` was not checked past its manifest; that is the config, not the module. When a store the config enables cannot be reached, nothing is checked: it exits 1 with `cannot start the modules to check them: ...`. Start the stores first (`docker compose up -d --wait` in the repository).
 
 ## Rules
 
