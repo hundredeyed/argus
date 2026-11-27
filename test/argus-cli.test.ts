@@ -833,13 +833,13 @@ test('skill all prints the overview and then every module in full', async () => 
   const titles = r.stdout.split('\n').filter((line) => line.startsWith('# '))
   assert.deepEqual(
     titles.map((t) => t.replace(/\(argus [^)]+\)/, '(argus)')),
-    ['# Argus: how to work with it (argus)', '# hello 0.2.0', '# notes 0.2.0', '# workspaces 0.1.0'],
+    ['# Argus: how to work with it (argus)', '# hello 0.2.0', '# notes 0.2.0'],
   )
   assert.match(r.stdout, /^## Purpose$/m)
   const json = JSON.parse((await argus(['skill', 'all', '--json'], dir)).stdout) as { modules: { name: string }[] }
   assert.deepEqual(
     json.modules.map((m) => m.name),
-    ['hello', 'notes', 'workspaces'],
+    ['hello', 'notes'],
   )
 })
 

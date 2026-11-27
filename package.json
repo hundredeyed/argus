@@ -5,7 +5,6 @@
   "workspaces": [
     "modules/hello",
     "modules/notes",
-    "modules/workspaces",
     "cli"
   ],
   "type": "module",

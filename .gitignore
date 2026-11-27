@@ -9,4 +9,3 @@ reports
 /modules/*
 !/modules/hello/
 !/modules/notes/
-!/modules/workspaces/

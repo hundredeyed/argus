@@ -118,8 +118,6 @@ test("GET /core/skill lists the core's endpoints, each described, and every modu
       [
         ['hello', 'running', 2],
         ['notes', 'failed', 0],
-        // It reaches hvm only when asked: it runs without one.
-        ['workspaces', 'running', 21],
       ],
     )
     assert.deepEqual((await app.inject({ url: '/core/skill' })).json(), UNAUTHORIZED)
