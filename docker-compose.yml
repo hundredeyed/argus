@@ -1,0 +1,34 @@
+name: argus
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: argus
+      POSTGRES_PASSWORD: argus
+      POSTGRES_DB: argus
+    ports:
+      - '127.0.0.1:55432:5432'
+    volumes:
+      - argus-pg:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-U', 'argus', '-d', 'argus']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:8.10
+    ports:
+      - '127.0.0.1:56379:6379'
+    volumes:
+      - argus-redis:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  argus-pg:
+  argus-redis:

@@ -1,0 +1,15 @@
+# Runs on `git commit`, over the staged files only. The typecheck, knip and the tests are left to
+# `npm run verify`, `npm test` and CI, so a commit stays fast.
+pre-commit:
+  jobs:
+    - name: lint
+      glob: '*.ts'
+      # What .oxlintrc.json ignores: handed only such files, oxlint finds none and fails.
+      exclude:
+        - '.claude/**'
+      run: node_modules/.bin/oxlint --deny-warnings --fix {staged_files}
+      stage_fixed: true
+    - name: format
+      glob: '*.{ts,js,mjs,cjs,json,jsonc,md,yml,yaml}'
+      run: node_modules/.bin/oxfmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true

@@ -1,0 +1,7 @@
+{
+  "postgres": { "enabled": false, "url": "postgres://argus:argus@127.0.0.1:55432/argus" },
+  "redis": { "enabled": false, "url": "redis://127.0.0.1:56379" },
+  "modules": {
+    "hello": { "enabled": true, "settings": { "greeting": "hi" } }
+  }
+}
