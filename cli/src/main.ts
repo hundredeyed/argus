@@ -12,6 +12,7 @@ import { readOrCreateToken } from '../../src/token.ts'
 import pkg from '../package.json' with { type: 'json' }
 import { checkCommand } from './check.ts'
 import { restartCommand, startCommand, stopCommand } from './daemon.ts'
+import { installCommand, removeCommand, updateCommand } from './install.ts'
 import { logsCommand } from './logs.ts'
 import { modulesCommand } from './modules.ts'
 import { CliError, paint, paintErr, print } from './output.ts'
@@ -45,6 +46,17 @@ const COMMAND_HELP = [
   ['enable <module>', 'enable a module in the config', 'enable a module in the config (takes a restart)'],
   ['disable <module>', 'disable a module in the config', 'disable a module in the config (takes a restart)'],
   [
+    'install [<repo>[@<ver>]]',
+    'install a module from its git repository',
+    'clone a module (owner/repo, a git URL or a path) at its newest version, an exact one, a range or a branch, and record it in the config; alone, every module the config records',
+  ],
+  [
+    'update [<module>]',
+    'update installed modules, breaking none',
+    'move installed modules to the newest versions that break no module; one that cannot move says why (--dry-run: say, change nothing)',
+  ],
+  ['remove <module>', 'remove an installed module', 'delete a module installed with install, unless another needs it'],
+  [
     'check [<module>]',
     'check modules against the contract',
     'start the modules here, listening nowhere, and check each against docs/module-contract.md (exit 1 on errors)',
@@ -72,6 +84,7 @@ const OPTION_HELP = [
   ['--json', 'status, modules, skill and check: print JSON; logs: the raw JSON lines'],
   ['-f, --follow', 'logs: keep printing new lines until Ctrl-C'],
   ['-n, --lines <n>', 'logs: how many of the last lines to print first (40)'],
+  ['--dry-run', 'update: what it would update, and why not; nothing is changed'],
   ['--help, -h', 'this help'],
   ['--version, -v', 'the same as argus version'],
 ] as const
@@ -121,6 +134,9 @@ const COMMANDS = [
   'modules',
   'enable',
   'disable',
+  'install',
+  'update',
+  'remove',
   'settings',
   'skill',
   'check',
@@ -147,12 +163,13 @@ function exitWith(text: string): never {
 
 interface Args {
   command: Command
-  module: string | undefined // enable and disable: the module; settings: the setting
+  module: string | undefined // enable, disable, update, remove: the module; install: the repository; settings: the setting
   value: string | undefined // settings: the value to set
   configPath: string | undefined
   json: boolean
   follow: boolean
   lines: number
+  dryRun: boolean
 }
 
 const DEFAULT_LOG_LINES = 40
@@ -169,6 +186,7 @@ function parse(argv: string[]): Args {
         version: { type: 'boolean', short: 'v' },
         follow: { type: 'boolean', short: 'f' },
         lines: { type: 'string', short: 'n' },
+        'dry-run': { type: 'boolean' },
       },
       allowPositionals: true,
       strict: true,
@@ -185,11 +203,13 @@ function parse(argv: string[]): Args {
     usageError('no command given')
   }
   if (!isCommand(command)) usageError(`unknown command "${command}"`)
-  const takesModule = command === 'enable' || command === 'disable'
+  const takesModule = command === 'enable' || command === 'disable' || command === 'remove'
   if (takesModule && module === undefined) usageError(`${command} needs a module name`)
-  const extra =
-    command === 'settings' ? unexpected : takesModule || command === 'skill' || command === 'check' ? value : module
+  const mayTakeOne = takesModule || ['skill', 'check', 'install', 'update'].includes(command)
+  const extra = command === 'settings' ? unexpected : mayTakeOne ? value : module
   if (extra !== undefined) usageError(`unexpected argument "${extra}"`)
+  const dryRun = parsed.values['dry-run'] === true
+  if (dryRun && command !== 'update') usageError('--dry-run applies only to update')
   const json = parsed.values.json === true
   if (json && !JSON_COMMANDS.has(command)) usageError(`--json does not apply to ${command}`)
   const follow = parsed.values.follow === true
@@ -197,11 +217,18 @@ function parse(argv: string[]): Args {
   if ((follow || linesText !== undefined) && command !== 'logs') usageError(`-f and -n apply only to logs`)
   const lines = linesText === undefined ? DEFAULT_LOG_LINES : Number(linesText)
   if (!Number.isSafeInteger(lines) || lines < 0) usageError(`-n takes a number of lines, not "${String(linesText)}"`)
-  return { command, module, value, configPath: parsed.values.config, json, follow, lines }
+  return { command, module, value, configPath: parsed.values.config, json, follow, lines, dryRun }
 }
 
-async function run({ command, module, value, configPath, json, follow, lines }: Args): Promise<void> {
+async function run({ command, module, value, configPath, json, follow, lines, dryRun }: Args): Promise<void> {
   switch (command) {
+    case 'install':
+      return installCommand(module, { configPath })
+    case 'update':
+      return updateCommand(module, { configPath, dryRun })
+    case 'remove':
+      // parse() makes sure remove has its module.
+      return removeCommand(module ?? '', { configPath })
     case 'version':
       return versionCommand({ configPath, json })
     case 'check':

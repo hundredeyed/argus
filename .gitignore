@@ -3,3 +3,13 @@ test/.tmp
 argus.config.json
 research_notes
 reports
+
+# Modules installed with argus install: git clones of their own repositories, as vim's plugins are clones in pack/.
+# The ones listed after it are the core's; a module leaves this list when it moves to a repository of its own.
+/modules/*
+!/modules/hello/
+!/modules/notes/
+!/modules/terminals/
+!/modules/files/
+!/modules/journal/
+!/modules/workspaces/

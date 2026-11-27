@@ -74,8 +74,9 @@ export function table(header: string[], rows: Cell[][]): string[] {
   })
 }
 
-// A module table: an icon, the name, the version, the state, the needs, and `↻ restart` for a module the running
-// server does not run as the config says; a failed module's reason on a line under it.
+// A module table: an icon, the name, the version, the state, the needs, where it was installed from (a column only
+// when some module was installed with argus install), and `↻ restart` for a module the running server does not run as
+// the config says; a failed module's reason on a line under it.
 export function moduleTable(
   stateHeader: string,
   modules: {
@@ -85,8 +86,10 @@ export function moduleTable(
     needs: string
     error: string | undefined
     restart?: boolean
+    source?: string | undefined
   }[],
 ): string {
+  const sources = modules.some((m) => m.source !== undefined)
   const rows = modules.map((m): Cell[] => {
     const { icon, format } = looks(m.state)
     return [
@@ -95,11 +98,13 @@ export function moduleTable(
       { text: m.version },
       { text: m.state, format },
       { text: m.needs, format: 'dim' },
+      ...(sources ? [{ text: m.source ?? '', format: 'dim' } satisfies Cell] : []),
       m.restart === true ? { text: '↻ restart', format: ['yellow', 'bold'] } : { text: '' },
     ]
   })
-  const [header = '', ...lines] = table(['', 'MODULE', 'VERSION', stateHeader, 'NEEDS', ''], rows)
-  const out = [header]
+  const header = ['', 'MODULE', 'VERSION', stateHeader, 'NEEDS', ...(sources ? ['SOURCE'] : []), '']
+  const [head = '', ...lines] = table(header, rows)
+  const out = [head]
   for (const [i, line] of lines.entries()) {
     out.push(line)
     const error = modules[i]?.error
