@@ -44,6 +44,28 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
   }
 }
 
+// The core's own modules, as the workspaces of its package.json name them (modules/hello, ...): what a clean checkout
+// of the core has. The modules folder may hold more, installed with argus install.
+const OWN_MODULES = (
+  JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8')) as {
+    workspaces: string[]
+  }
+).workspaces.filter((w) => w.startsWith('modules/'))
+
+// A modules folder under test/.tmp with copies of the core's own modules only, so a test sees the same modules
+// whatever is installed beside them. Inside the repository, so they find the core's packages.
+export function coreModules(): string {
+  fs.mkdirSync(TMP, { recursive: true })
+  const dir = fs.mkdtempSync(path.join(TMP, 'core-modules-'))
+  for (const workspace of OWN_MODULES) {
+    fs.cpSync(path.join(import.meta.dirname, '..', workspace), path.join(dir, path.basename(workspace)), {
+      recursive: true,
+      filter: (source) => path.basename(source) !== 'node_modules',
+    })
+  }
+  return dir
+}
+
 export interface ModuleSpec {
   name?: string // argus.name; default: the folder name
   version?: string // default '0.1.0'

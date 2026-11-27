@@ -12,7 +12,7 @@ import type { FastifyInstance } from 'fastify'
 import { typeText } from '../cli/src/skills.ts'
 import { buildServer } from '../src/server.ts'
 import { readOrCreateToken } from '../src/token.ts'
-import { makeModules, testConfig } from './helpers.ts'
+import { coreModules, makeModules, testConfig } from './helpers.ts'
 
 const ARGUS = path.join(import.meta.dirname, '..', 'cli', 'src', 'main.ts')
 const TMP = path.join(import.meta.dirname, '.tmp')
@@ -627,7 +627,7 @@ test('settings lists, shows and sets autoRestart, keeping a default out of the f
   assert.equal(unknown.stderr, 'argus: no setting "colour" (there is autoRestart)\n')
 })
 
-const EXAMPLES = path.join(import.meta.dirname, '..', 'modules')
+const EXAMPLES = coreModules()
 
 test("skill prints a module's endpoints as Markdown, from the running server", async () => {
   const { dir, port } = await serving({}, EXAMPLES)
@@ -833,21 +833,13 @@ test('skill all prints the overview and then every module in full', async () => 
   const titles = r.stdout.split('\n').filter((line) => line.startsWith('# '))
   assert.deepEqual(
     titles.map((t) => t.replace(/\(argus [^)]+\)/, '(argus)')),
-    [
-      '# Argus: how to work with it (argus)',
-      '# files 0.1.0',
-      '# hello 0.2.0',
-      '# journal 0.1.0',
-      '# notes 0.2.0',
-      '# terminals 0.2.0',
-      '# workspaces 0.1.0',
-    ],
+    ['# Argus: how to work with it (argus)', '# hello 0.2.0', '# notes 0.2.0', '# workspaces 0.1.0'],
   )
   assert.match(r.stdout, /^## Purpose$/m)
   const json = JSON.parse((await argus(['skill', 'all', '--json'], dir)).stdout) as { modules: { name: string }[] }
   assert.deepEqual(
     json.modules.map((m) => m.name),
-    ['files', 'hello', 'journal', 'notes', 'terminals', 'workspaces'],
+    ['hello', 'notes', 'workspaces'],
   )
 })
 

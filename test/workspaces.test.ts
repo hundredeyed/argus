@@ -10,9 +10,9 @@ import type { FastifyInstance } from 'fastify'
 import { buildServer } from '../src/server.ts'
 import { FAKE_HVM, FAKE_SSH, fakeHvmd } from './fake-hvm.ts'
 import type { FakeHvmd } from './fake-hvm.ts'
-import { TOKEN, auth, makeModules, status, testConfig, within } from './helpers.ts'
+import { TOKEN, auth, coreModules, makeModules, status, testConfig, within } from './helpers.ts'
 
-const MODULES = path.join(import.meta.dirname, '..', 'modules')
+const MODULES = coreModules()
 const TMP = path.join(import.meta.dirname, '.tmp')
 const WAIT_MS = 5000
 
@@ -413,7 +413,8 @@ test('another module uses the API: the contexts, a list, an exec and an apply', 
             contexts: workspaces.contexts().map((c) => c.name),
             listed: (await workspaces.list()).map((w) => w.name),
             exec: await workspaces.exec('demo', { argv: ['echo', 'ok'] }),
-            applied: { code, last: lines.at(-1) },
+            // hvm's stdout and stderr come on two pipes, so which of their lines comes last is not fixed.
+            applied: { code, printed: lines.includes('applied demo') },
             missing,
           }
         })
@@ -428,7 +429,7 @@ test('another module uses the API: the contexts, a list, an exec and an apply', 
     contexts: ['default', 'box'],
     listed: ['demo'],
     exec: { code: 0, stdout: 'ok\n', stderr: '', timedOut: false, truncated: false },
-    applied: { code: 0, last: 'applied demo' },
+    applied: { code: 0, printed: true },
     missing: 'WORKSPACES_NOT_FOUND',
   })
 })

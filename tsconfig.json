@@ -15,5 +15,5 @@
     "types": ["node"],
     "paths": { "argus": ["./src/module.ts"] }
   },
-  "include": ["src", "modules", "cli", "test"]
+  "include": ["src", "modules/hello", "modules/notes", "modules/workspaces", "cli", "test"]
 }

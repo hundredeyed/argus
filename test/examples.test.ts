@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import path from 'node:path'
 import { test, afterEach } from 'node:test'
 
 import type { FastifyInstance } from 'fastify'
@@ -17,6 +16,7 @@ import {
   REDIS_URL,
   TOKEN,
   auth,
+  coreModules,
   get,
   needStores,
   refusal,
@@ -39,10 +39,10 @@ async function closeNow(app: FastifyInstance): Promise<void> {
   await app.close()
 }
 
-// The real modules folder, with the given config overrides.
+// The core's own modules, with the given config overrides.
 async function start(overrides: Partial<Config> = {}, logger?: BuildOptions['logger']): Promise<FastifyInstance> {
   const app = await buildServer({
-    config: testConfig({ modulesDir: path.resolve('modules'), ...overrides }),
+    config: testConfig({ modulesDir: coreModules(), ...overrides }),
     token: TOKEN,
     logger,
   })
