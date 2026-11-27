@@ -207,6 +207,9 @@ argus <command> [--config <path>] [--json]
   modules           what the next start would run, from the modules folder and the config
   enable <module>   enable a module in the config (takes a restart)
   disable <module>  disable a module in the config (takes a restart)
+  install [<repo>[@<ver>]]  clone a module from its git repository at a version, and record it in the config
+  update [<module>] move installed modules to the newest versions that break no module (--dry-run: only say)
+  remove <module>   delete a module installed with install, unless another needs it
   skill [<module> | all]  for AI agents: every endpoint and how to work with argus; one module in full; or all of it
   check [<module>]  start the modules here, listening nowhere, and check each against the module contract
   settings [<name> [on|off]]  list the settings, show one, or set it (autoRestart)
@@ -269,6 +272,31 @@ on the next start:
 When the server of the config is running, `argus modules` marks each module it does not yet run as the config says with `↻ restart`, lists the differences, and says how to apply them. `--json` adds `pending` (null with no server answering) and a `restartNeeded` flag per module.
 
 After a change, `enable` and `disable` end by saying what applies it: `↻ restart needed to apply it: argus restart` for a server `argus start` started, a note to stop and start again a server started some other way, or that no server runs. With `autoRestart` on they restart the background server themselves and print the new module table. `argus settings` lists the settings of `argus` (for now only `autoRestart`, off by default), `argus settings autoRestart` shows one, and `argus settings autoRestart on` sets it in the config file; a setting at its default is left out of the file.
+
+**Modules from their own repositories.** A module may live in a git repository of its own, named `argus-<module>` (for example `hundredeyed/argus-terminals`), its versions being the repository's tags `v<version>`, each holding that version in its `package.json`. `argus install` clones one into the modules folder, as vim's plugin managers clone a plugin into `pack/`, and records where it came from in the config; the core's git ignores what it installs (`.gitignore`: everything in `modules/` but the core's own).
+
+```sh
+argus install hundredeyed/argus-terminals          # the newest version (GitHub over ssh; a git URL or a path work too)
+argus install hundredeyed/argus-journal@0.1.0      # exactly this one: pinned, update leaves it
+argus install hundredeyed/argus-files@^0.1         # the newest 0.1.x, now and on every update
+argus install hundredeyed/argus-files@main         # a branch, followed by update
+argus install                                      # every module the config records: a new machine
+```
+
+```json
+"modules": { "terminals": { "source": "hundredeyed/argus-terminals" }, "files": { "source": "hundredeyed/argus-files@^0.1" } }
+```
+
+Nothing is installed or updated that would break what is there. A version is taken only when this core is one its `argus.core` takes in, the modules it needs are there in versions it takes, and every module already there that needs it takes its version; then it must pass `argus check`, or the version there before stays. `install` takes the newest version that fits and names the newer ones it passed over, with why; when none fits it changes nothing, and a missing module it needs is named with the command that installs it. `argus update` does the same for every installed module, moving two together when they only work in their new versions together; a module that cannot move stays, with the reasons under it. `--dry-run` only says:
+
+```
+   MODULE     NOW    LATEST  RESULT
+○  files      0.1.0  0.1.0   up to date
+●  terminals  0.2.0  0.3.0   would update to 0.2.1
+   └ files needs terminals ^0.2.0: 0.3.0 would break it
+```
+
+`argus update <module>` moves that one only. A module installed from a branch follows it; one with changes of its own in its folder is left (`has local changes`). `argus remove <module>` deletes an installed module and its config entry, and refuses while another module needs it. `argus modules` shows each module's source in a `SOURCE` column (`source` in `--json`). All three take a restart, as `enable` does. A module runs in the server with the server's rights: install only what you trust. A module's own packages (its `dependencies`) are installed into its own `node_modules` with `npm`, from its lock file when it has one; what the core provides, it finds in the core's.
 
 `argus check [<module>]` tests modules against [the contract](docs/module-contract.md) without a server: it starts the modules of the config in its own process, listening nowhere, and lists for each its errors (it breaks the contract: exit code 1), warnings (no `MODULE.md`, sections it lacks) and tips (no settings schema, schemas without `examples`). A module that needs a store or module the config does not give is reported as not started, which is not an error. A module the config disables is left out, named in one line at the end; `argus check <module>` checks its manifest only.
 

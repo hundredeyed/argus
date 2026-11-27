@@ -13,22 +13,25 @@ Argus is two things: **the Argus server** and **argus**, its command line (the t
 
 ## What argus does, and what it does not
 
-| Command                         | Needs the server               | Changes anything            |
-| ------------------------------- | ------------------------------ | --------------------------- |
-| `argus start`                   | starts it                      | the server's pid and log    |
-| `argus stop`                    | yes                            | stops the server            |
-| `argus restart`                 | yes                            | restarts the server         |
-| `argus logs`                    | no                             | no                          |
-| `argus serve`                   | is the server                  | no                          |
-| `argus status`                  | yes                            | no                          |
-| `argus modules`                 | no                             | no                          |
-| `argus enable <module>`         | no                             | the config file             |
-| `argus disable <module>`        | no                             | the config file             |
-| `argus skill [<module> \| all]` | for endpoints                  | no                          |
-| `argus check [<module>]`        | no (starts the modules itself) | no                          |
-| `argus settings ...`            | no                             | the config file (setting)   |
-| `argus token`                   | no                             | creates the token when none |
-| `argus version`                 | for the server's version       | no                          |
+| Command                          | Needs the server               | Changes anything                    |
+| -------------------------------- | ------------------------------ | ----------------------------------- |
+| `argus start`                    | starts it                      | the server's pid and log            |
+| `argus stop`                     | yes                            | stops the server                    |
+| `argus restart`                  | yes                            | restarts the server                 |
+| `argus logs`                     | no                             | no                                  |
+| `argus serve`                    | is the server                  | no                                  |
+| `argus status`                   | yes                            | no                                  |
+| `argus modules`                  | no                             | no                                  |
+| `argus enable <module>`          | no                             | the config file                     |
+| `argus disable <module>`         | no                             | the config file                     |
+| `argus install [<repo>[@<ver>]]` | no (checks the module itself)  | the modules folder, the config file |
+| `argus update [<module>]`        | no (checks the modules itself) | the modules folder                  |
+| `argus remove <module>`          | no                             | the modules folder, the config file |
+| `argus skill [<module> \| all]`  | for endpoints                  | no                                  |
+| `argus check [<module>]`         | no (starts the modules itself) | no                                  |
+| `argus settings ...`             | no                             | the config file (setting)           |
+| `argus token`                    | no                             | creates the token when none         |
+| `argus version`                  | for the server's version       | no                                  |
 
 `argus start` runs the server in the background and returns; `argus serve` runs it in the foreground and does not return while it runs. `stop`, `restart` and `logs` act only on a server `argus start` started. argus does not switch stores and does not change a module's settings. For those, edit the config file by hand (see below) or ask the operator.
 
@@ -55,13 +58,14 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
       "nextStart": "fails",
       "needs": { "modules": ["hello"], "stores": ["postgres"] },
       "error": "needs postgres, which is not enabled",
-      "restartNeeded": true
+      "restartNeeded": true,
+      "source": null
     }
   ]
 }
 ```
 
-`nextStart` is `starts`, `disabled` or `fails`; `error` is there only with `fails`. When the server of the config answers, `pending` lists what a restart would change (empty: it runs this config) and `restartNeeded` marks each module concerned; with no server answering, `pending` is `null` and every `restartNeeded` is `false`.
+`nextStart` is `starts`, `disabled` or `fails`; `error` is there only with `fails`. `source` is where `argus install` took the module from (`owner/repo@^0.2`), `null` for one put in the modules folder some other way. When the server of the config answers, `pending` lists what a restart would change (empty: it runs this config) and `restartNeeded` marks each module concerned; with no server answering, `pending` is `null` and every `restartNeeded` is `false`.
 
 `argus status --json`: what the running server runs, and what in the config it does not run yet.
 
@@ -100,6 +104,8 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
 | `no server is listening at <host:port>: is it running, ...`                  | The server is down, or runs with another config. Use `argus modules` to see the plan offline. |
 | `the server at <host:port> refused the token in <file>: ...`                 | Something listens there, but with another state folder: you have the wrong config.            |
 | `no module named "<x>" in <dir> (it has a, b)`                               | Typo, or the wrong modules folder. The list shows the names there are.                        |
+| `cannot install <source>: <version>: <why>`                                  | No version of the module fits: the reasons are those of the newest. See "Install a module".   |
+| `<x> was not installed with argus install, ...`                              | update and remove manage only modules installed with install; use enable and disable.         |
 | `unknown config key "<key>"`, `"<key>" must be ...`, `... is not valid JSON` | The config file is broken; the server would refuse to start too. Fix the file.                |
 
 ## Learn what a module offers
@@ -129,6 +135,18 @@ Before you call a module, ask what it has. This page lists every endpoint in a l
 3. The change applies on the next restart; the command's last lines say what applies it: `↻ restart needed to apply it: argus restart` (a server from `argus start`), a server started some other way that must be stopped and started again, or `○ the server is not running`. Restarting is the operator's call: ask before you restart a server you did not start.
 4. With the setting `autoRestart` on (`argus settings autoRestart on`; off by default), `enable` and `disable` restart a server from `argus start` at once and print `autoRestart is on: restarting the background server`, then the new module table. Check `argus settings autoRestart` before you change a module on a server others use: with it on, the change is live at once.
 5. After the restart, `argus status --json` must show an empty `pending`.
+
+### Install, update or remove a module
+
+A module may live in a git repository of its own (named `argus-<module>`). `argus install` clones it into the modules folder and records where it came from in the config (`"modules": { "<name>": { "source": "..." } }`); the core's git ignores what it installs.
+
+- `argus install <source>`: `owner/repo` (GitHub, over ssh), a git URL, or a path, with `@<version>` (exactly that one, a tag `v<version>`: it is pinned), `@<range>` (`@^0.2`: the newest in it), `@<branch>` (follows the branch), or nothing (the newest version). Versions are the repository's tags.
+- It takes the newest version that breaks nothing: this core is one its `argus.core` takes, the modules it needs are there in versions it takes, and every module that needs it takes its version. A newer one that fails is skipped with a `! <version> not taken: <why>` line. When none fits, nothing is changed and it says why; a module it needs that is missing is named with the command that installs it.
+- It then checks the module against the contract, as `argus check` does; one that breaks it is not installed, and the version there before stays.
+- `argus install` alone installs every module the config has a `source` for and the modules folder lacks: a new machine, or a folder cleared.
+- `argus update` moves every installed module to the newest version its source allows that breaks no module, moving two together when they work only in their new versions together. `argus update <module>` moves that one only. Each row says `updated to`, `up to date`, `stays at` with the reasons under it (`└ dep needs base ^0.1.0: 0.2.0 would break it`, `└ 0.3.0 is outside owner/repo@^0.2`), `pinned at` (a source with an exact version) or `has local changes`. `--dry-run` prints the same and changes nothing. Run it first when the operator asks what an update would do.
+- `argus remove <module>` deletes a module installed with install and its config entry, its settings with it. It refuses while another module needs it: remove that one first.
+- All three take a restart to apply (or restart at once with `autoRestart` on), as `enable` does. Installing a module runs its code in the server with the server's rights: install only from sources the operator trusts.
 
 ### Run, restart and stop the server
 
@@ -177,4 +195,5 @@ Then run `argus check <module>`. It starts the modules of the config in its own 
 - **The token is a secret.** Use it inline, as in `$(argus token)`. Do not print it, write it into files, commit it, or paste it into a chat or a log.
 - `argus token` creates a token when there is none. Do not run it just to check whether a server has started; `argus status` answers that without creating anything.
 - Change module switches with `argus enable` / `argus disable`, not by editing the file: they check the result and tell you what else changes.
+- Install, update and remove modules with `argus install`, `argus update` and `argus remove`, not with git in the modules folder: they keep every module working and the config's record true.
 - Do not stop or restart a server you did not start without asking.

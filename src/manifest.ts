@@ -116,6 +116,12 @@ export async function findModules(modulesDir: string, warn: Warn): Promise<Found
   return found
 }
 
+// One folder read as findModules reads it, for argus install to judge a module before it is in the modules folder.
+// Null when the folder is no module (no package.json, or no "argus" field); the reasons it skips one are not kept.
+export function readModuleAt(dir: string): Promise<Found | null> {
+  return readModule(path.basename(dir), dir, () => undefined)
+}
+
 async function readModule(folder: string, dir: string, warn: Warn): Promise<Found | null> {
   const found: Found = {
     folder,

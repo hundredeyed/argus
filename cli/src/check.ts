@@ -5,6 +5,7 @@
 import crypto from 'node:crypto'
 
 import { readConfig } from '../../src/config.ts'
+import type { Config } from '../../src/config.ts'
 import { StartError, messageOf } from '../../src/errors.ts'
 import type { ModuleSkillAnswer, SkillIndexAnswer } from '../../src/schemas.ts'
 import { buildServer } from '../../src/server.ts'
@@ -19,7 +20,7 @@ const NOT_STARTED = [
   /^needs module "[^"]+", which (is missing|is disabled|failed)$/,
 ]
 
-interface Verdict {
+export interface Verdict {
   name: string
   version: string
   errors: string[]
@@ -69,11 +70,12 @@ function judge(skill: ModuleSkillAnswer): Verdict {
   return verdict
 }
 
-export async function checkCommand(
+// Starts the modules of the config here, listening nowhere, and judges the one named, or every one the config does not
+// disable (those are `skipped`). Refuses (CliError) when the modules cannot be started at all, or no module has the name.
+export async function checkModules(
+  config: Config,
   name: string | undefined,
-  opts: { configPath: string | undefined; json: boolean },
-): Promise<void> {
-  const { config } = readConfig({ path: opts.configPath })
+): Promise<{ verdicts: Verdict[]; skipped: string[] }> {
   const token = crypto.randomBytes(32).toString('hex')
   let app: Awaited<ReturnType<typeof buildServer>>
   try {
@@ -105,7 +107,15 @@ export async function checkCommand(
   } finally {
     await app.close()
   }
+  return { verdicts, skipped }
+}
 
+export async function checkCommand(
+  name: string | undefined,
+  opts: { configPath: string | undefined; json: boolean },
+): Promise<void> {
+  const { config } = readConfig({ path: opts.configPath })
+  const { verdicts, skipped } = await checkModules(config, name)
   const failed = verdicts.filter((v) => v.errors.length > 0).length
   if (opts.json) printJson({ modulesDir: config.modulesDir, ok: failed === 0, modules: verdicts, skipped })
   else {

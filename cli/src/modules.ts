@@ -13,6 +13,8 @@ export async function modulesCommand(opts: { configPath: string | undefined; jso
   const live = await quietStatus(config)
   const pending = live === null ? null : differences(config, records, live)
   const toRestart = new Set((pending ?? []).flatMap((d) => (d.module === undefined ? [] : [d.module])))
+  const sourceOf = (name: string): string | null =>
+    (Object.hasOwn(config.modules, name) ? config.modules[name]?.source : undefined) ?? null
 
   if (opts.json) {
     printJson({
@@ -29,6 +31,8 @@ export async function modulesCommand(opts: { configPath: string | undefined; jso
         needs: r.needs,
         ...(r.error !== undefined && { error: r.error }),
         restartNeeded: toRestart.has(r.name),
+        // Where argus install took it from; null for a module put in the modules folder some other way.
+        source: sourceOf(r.name),
       })),
     })
     return
@@ -48,6 +52,7 @@ export async function modulesCommand(opts: { configPath: string | undefined; jso
     needs: needsOf(r),
     error: r.error,
     restart: toRestart.has(r.name),
+    source: sourceOf(r.name) ?? undefined,
   }))
   print(moduleTable('NEXT START', modules))
   print()
@@ -58,4 +63,5 @@ export async function modulesCommand(opts: { configPath: string | undefined; jso
     print()
   }
   print(paint('dim', 'turn a module off or on: argus disable <module> · argus enable <module>'))
+  print(paint('dim', 'add one from its repository: argus install <owner/repo> · update them: argus update'))
 }

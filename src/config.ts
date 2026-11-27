@@ -38,6 +38,9 @@ const ConfigFile = Type.Object(
         {
           enabled: Type.Boolean({ default: true }),
           settings: Type.Record(Type.String(), Type.Unknown(), { default: {} }),
+          // Read by the argus command line, not the server: the git repository the module was installed from, and
+          // the versions it may have (argus install, argus update), such as "hundredeyed/argus-journal@^0.1".
+          source: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })),
         },
         { additionalProperties: false },
       ),
