@@ -7,6 +7,8 @@ import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import type {} from '@fastify/websocket'
 import type {
   FastifyBaseLogger,
+  InjectOptions,
+  LightMyRequestResponse,
   FastifyInstance,
   RawReplyDefaultExpression,
   RawRequestDefaultExpression,
@@ -38,6 +40,10 @@ export type ArgusModule<Api extends object | void = void, Settings = Record<stri
 declare module 'fastify' {
   interface FastifyInstance {
     modules: ArgusModules
+    // The core's own services for modules. inject calls a route of this server from inside it, as the operator: the
+    // core puts the access token on the request (a module never sees it). For a module that serves other callers
+    // (AI agents, say) the routes it decided they may reach; it bypasses nothing else (the route's own checks run).
+    argus: { inject(options: InjectOptions): Promise<LightMyRequestResponse> }
   }
   // Every route a module adds says what it does, in one or two sentences: GET /core/skill/<module> lists them, and a
   // module route without one fails the module. The key is the one @fastify/swagger reads too.

@@ -39,7 +39,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7700/core/status
 ```
 
 ```json
-{"version":"0.2.1","stores":{"postgres":false,"redis":false},"modules":[
+{"version":"0.2.2","stores":{"postgres":false,"redis":false},"modules":[
   {"name":"hello","folder":"hello","version":"0.2.1","state":"running","needs":{"modules":[],"stores":[]}},
   {"name":"notes","folder":"notes","version":"0.2.1","state":"failed","needs":{"modules":["hello"],"stores":["postgres"]},"error":"needs postgres, which is not enabled"}]}
 ```
@@ -418,6 +418,7 @@ Every module says what it does, and so does every endpoint it adds. An agent or 
 - `description` in `package.json`: what the module does, in one sentence of at most 200 characters. A module without one is not loaded.
 - `schema.description` on every route, WebSocket routes included: what the endpoint does. The core checks each route as the module adds it; a route without one fails the module, naming the route: `route POST /api/greeter/items/:id has no schema.description: say what every endpoint does`. It is the key `@fastify/swagger` reads too.
 - `examples` on body and answer schemas, as above: `argus skill` shows them with the endpoint.
+- `app.argus.inject(options)` calls a route of the server from inside it, as the operator: Fastify's `inject` with the access token put on by the core, which the module never sees. A module that serves other callers (AI agents) uses it for what it decided they may reach.
 - `schema.agent` on a route an AI agent may call: `'read'` (it only reads) or `'write'` (it changes something). Without it no agent may call the route. Mark only what an agent needs and cannot misuse; a WebSocket route takes none. `GET /core/skill/<module>` lists each endpoint's `agent`.
 
 The Argus server adds three things to Fastify:

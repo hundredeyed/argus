@@ -57,7 +57,35 @@ test('starts with no stores and an empty modules folder', async () => {
   try {
     const r = await app.inject({ url: '/core/status', headers: auth })
     assert.equal(r.statusCode, 200)
-    assert.deepEqual(r.json(), { version: '0.2.1', stores: { postgres: false, redis: false }, modules: [] })
+    assert.deepEqual(r.json(), { version: '0.2.2', stores: { postgres: false, redis: false }, modules: [] })
+  } finally {
+    await app.close()
+  }
+})
+
+test('app.argus.inject calls a route from inside the server, with the token the module never sees', async () => {
+  const modulesDir = await makeModules({
+    target: {
+      code: `export default async (app) => {
+        app.get('/', { schema: { description: 'a test route' } }, async (request) => ({ auth: request.headers.authorization !== undefined }))
+      }`,
+    },
+    caller: {
+      code: `export default async (app) => {
+        app.get('/inside', { schema: { description: 'a test route' } }, async () => {
+          const r = await app.argus.inject({ method: 'GET', url: '/api/target/' })
+          return { status: r.statusCode, body: r.json() }
+        })
+        app.get('/plain', { schema: { description: 'a test route' } }, async () => (await app.inject({ method: 'GET', url: '/api/target/' })).statusCode)
+      }`,
+    },
+  })
+  const app = await buildServer({ config: testConfig({ modulesDir }), token: TOKEN })
+  try {
+    const inside = await app.inject({ method: 'GET', url: '/api/caller/inside', headers: auth })
+    assert.deepEqual(inside.json(), { status: 200, body: { auth: true } })
+    const plain = await app.inject({ method: 'GET', url: '/api/caller/plain', headers: auth })
+    assert.equal(plain.body, '401', 'a plain inject carries no token')
   } finally {
     await app.close()
   }
