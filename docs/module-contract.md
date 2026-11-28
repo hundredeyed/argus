@@ -82,6 +82,9 @@ The smallest manifest:
   hook.
 - A store that is only nice to have is not in `needs.stores`: the module checks `app.hasDecorator('pg')` or
   `app.hasDecorator('redis')`.
+- It MAY call any route of the server from inside it with `app.argus.inject(options)` (core 0.2.2 and later):
+  Fastify's `inject`, with the access token put on the request by the core, which the module never sees. The call
+  is the operator's: a module that serves other callers (AI agents) uses it only for what it decided they may reach.
 
 ## 4. Settings
 

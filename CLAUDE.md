@@ -110,6 +110,8 @@ The contract (`docs/module-contract.md`) is enforced in three places. `src/manif
 
 Every module must describe itself: `description` in its `package.json` (checked in `src/manifest.ts`) and `schema.description` on every route (checked by an `onRoute` hook the loader adds to the module's scope before its code runs; `addEndpoint` in `src/loader.ts` throws a `Reason` out of the module's own `app.get(...)`, so the module fails naming the route). The same hook records each route as an `Endpoint` on the module's record, which `GET /core/skill/:module` serves; `GET /core/skill` serves the core's own routes (recorded by a root `onRoute` hook, `/api/` excluded) and a line per module. The type of `schema.description` is declared in `src/module.ts`. So is `schema.agent` (`'read' | 'write'`, absent: no AI agent may call the route), which `addEndpoint` checks (a wrong value, or one on a WebSocket, fails the module naming the route) and records on the `Endpoint`; the gateway for agents (planned, `argus-agents`) reads it from `/core/skill`. The method does not say whether a route reads or writes (terminals and files read with `POST`), the route does.
 
+The core decorates the root with `app.argus` (`src/server.ts`, typed in `src/module.ts`): `inject(options)` is Fastify's `inject` with the access token put on by the core, so a module can call any route as the operator without ever holding the token (the gateway for agents calls the routes it allows this way).
+
 Beyond the manifest and `MODULE.md`, a module is plain Fastify: its returned object is its public API, and `app.modules` holds only the APIs of the modules it declared in `argus.needs.modules`.
 
 ### Fastify conventions (from the `fastify-best-practices` skill)

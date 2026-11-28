@@ -44,6 +44,25 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
   }
 }
 
+/**
+ * The modules config that runs only these modules of a modules folder, with these settings, and turns every other one
+ * off. A module the config does not name is enabled, so a test that points at the real modules folder must name the
+ * rest: else every installed module starts too (one that polls a real service among them).
+ */
+export function onlyModules(modulesDir: string, wanted: Record<string, Record<string, unknown>>): Config['modules'] {
+  const modules: Config['modules'] = {}
+  for (const folder of fs.readdirSync(modulesDir, { withFileTypes: true })) {
+    if (!folder.isDirectory() || folder.name.startsWith('.')) continue
+    const manifest = path.join(modulesDir, folder.name, 'package.json')
+    if (!fs.existsSync(manifest)) continue
+    const parsed = JSON.parse(fs.readFileSync(manifest, 'utf8')) as { argus?: { name?: unknown } }
+    const name = typeof parsed.argus?.name === 'string' ? parsed.argus.name : undefined
+    if (name !== undefined && !Object.hasOwn(wanted, name)) modules[name] = { enabled: false, settings: {} }
+  }
+  for (const [name, settings] of Object.entries(wanted)) modules[name] = { enabled: true, settings }
+  return modules
+}
+
 // The core's own modules, as the workspaces of its package.json name them (modules/hello, ...): what a clean checkout
 // of the core has. The modules folder may hold more, installed with argus install.
 const OWN_MODULES = (

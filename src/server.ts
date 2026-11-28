@@ -4,7 +4,14 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox'
 import websocket from '@fastify/websocket'
 import Fastify from 'fastify'
-import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest, FastifyServerOptions } from 'fastify'
+import type {
+  FastifyError,
+  FastifyInstance,
+  FastifyReply,
+  FastifyRequest,
+  FastifyServerOptions,
+  InjectOptions,
+} from 'fastify'
 
 import pkg from '../package.json' with { type: 'json' }
 import { checkAccess, selectProtocol } from './auth.ts'
@@ -72,6 +79,14 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       if (request.routeOptions.url === '/healthz' && request.method === 'GET' && !request.ws) return
       const access = checkAccess(request.headers, token, request.ws)
       if (!access.ok) return refuse(reply, 401, 'ARGUS_UNAUTHORIZED', access.message)
+    })
+
+    // app.argus.inject: a route of this server called from inside it, as the operator. The core puts the token on the
+    // request; a module never sees it. A module is trusted code in this process already; this spares it reading the
+    // token file, and keeps the token in one place.
+    app.decorate('argus', {
+      inject: (options: InjectOptions) =>
+        app.inject({ ...options, headers: { ...options.headers, authorization: `Bearer ${token}` } }),
     })
 
     // Errors are answered by Fastify in its own shape; this only keeps the detail of a server fault out of the answer.
