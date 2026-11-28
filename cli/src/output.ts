@@ -94,7 +94,8 @@ const MIN_DESCRIPTION = 12
 // A module table: an icon, the name, the version, the state, the needs, where it was installed from (a column only
 // when some module was installed with argus install), `↻ restart` for a module the running server does not run as the
 // config says (a column only when one needs it), and the module's description cut to its first clause, last, and in a
-// terminal cut to the line's width so that no row wraps; a failed module's reason on a line under it.
+// terminal cut to the line's width so that no row wraps; a failed module's reason on a line under it. Disabled modules
+// come last.
 export function moduleTable(
   stateHeader: string,
   modules: {
@@ -109,6 +110,12 @@ export function moduleTable(
   }[],
   width: number | undefined = process.stdout.isTTY ? process.stdout.columns : undefined,
 ): string {
+  // The disabled ones last, each part in the order given (by name).
+  const ordered = [...modules.filter((m) => m.state !== 'disabled'), ...modules.filter((m) => m.state === 'disabled')]
+  return tableOf(stateHeader, ordered, width)
+}
+
+function tableOf(stateHeader: string, modules: Parameters<typeof moduleTable>[1], width: number | undefined): string {
   const sources = modules.some((m) => m.source !== undefined)
   const restarts = modules.some((m) => m.restart === true)
   const rows = modules.map((m): Cell[] => {
