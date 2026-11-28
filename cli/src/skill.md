@@ -41,7 +41,7 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
 
 ## Read JSON, not the tables
 
-`status`, `modules`, `check`, `skill` and `version` take `--json` (`logs --json` prints the server's raw JSON lines). Parse that; the tables are for people and may change. `argus version --json` is `{ "argus": "0.2.0", "server": { "version": "0.2.0", "url": "http://127.0.0.1:7700" }, "node": "26.13.0" }`, with `server` `null` when no server of the config answers. The human output has no colour codes when it is not written to a terminal (set `NO_COLOR=1` to be sure); its icons (`●` running or starts, `✗` failed, `○` disabled) and words are plain text. The module tables of `status`, `modules` and `start` end with a `DESCRIPTION` column: each module's description cut to its first clause, and in a terminal cut further to the line's width (with `…`, or left out when there is no room); the whole description is in `argus modules --json`.
+`status`, `modules`, `check`, `skill` and `version` take `--json` (`logs --json` prints the server's raw JSON lines). Parse that; the tables are for people and may change. `argus version --json` is `{ "argus": "0.2.1", "server": { "version": "0.2.1", "url": "http://127.0.0.1:7700" }, "node": "26.13.0" }`, with `server` `null` when no server of the config answers. The human output has no colour codes when it is not written to a terminal (set `NO_COLOR=1` to be sure); its icons (`●` running or starts, `✗` failed, `○` disabled) and words are plain text. The module tables of `status`, `modules` and `start` end with a `DESCRIPTION` column: each module's description cut to its first clause, and in a terminal cut further to the line's width (with `…`, or left out when there is no room); the whole description is in `argus modules --json`.
 
 `argus modules --json`: what the next start would run. No module code runs, so a module that would fail while starting shows as `starts`.
 
@@ -54,7 +54,7 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
     {
       "name": "notes",
       "folder": "notes",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Short text notes kept in Postgres and counted in Redis when it is there, with add() and list() for other modules: the worked example of a module that uses the stores.",
       "nextStart": "fails",
       "needs": { "modules": ["hello"], "stores": ["postgres"] },
@@ -80,13 +80,13 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
     "startedAt": "2026-11-27T23:18:58.515Z"
   },
   "status": {
-    "version": "0.2.0",
+    "version": "0.2.1",
     "stores": { "postgres": false, "redis": false },
     "modules": [
       {
         "name": "hello",
         "folder": "hello",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "state": "running",
         "needs": { "modules": [], "stores": [] }
       }
@@ -195,7 +195,7 @@ Errors come in Fastify's shape, `{ "statusCode", "code", "error", "message" }`. 
 
 ### Write or change a module
 
-The rules are `docs/module-contract.md` in the repository: read it before you write module code. In short: `package.json` with `description` (one sentence), `version` (semver), `argus.name`, `argus.core` (the core versions it works with, `^0.2.0`), `argus.needs.modules` as `{ "<module>": "<range>" }`; a `settings` schema export; `schema.description` on every route and `examples` on body and answer schemas; and `MODULE.md`, written with the `argus-module-docs` skill (`.claude/skills/argus-module-docs/SKILL.md`).
+The rules are `docs/module-contract.md` in the repository: read it before you write module code. In short: `package.json` with `description` (one sentence), `version` (semver), `argus.name`, `argus.core` (the core versions it works with, `^0.2.1`), `argus.needs.modules` as `{ "<module>": "<range>" }`; a `settings` schema export; `schema.description` on every route, `schema.agent` (`read` or `write`) on a route AI agents may call, and `examples` on body and answer schemas; and `MODULE.md`, written with the `argus-module-docs` skill (`.claude/skills/argus-module-docs/SKILL.md`).
 
 Then run `argus check <module>`. It starts the modules of the config in its own process, listening nowhere, and lists errors (exit code 1: the module breaks the contract and will not load), warnings (`MODULE.md` missing or without a required section) and tips. `--json` gives `{ modulesDir, ok, modules: [{ name, version, errors, warnings, tips }], skipped }`; `skipped` names the modules the config disables, which a check of every module leaves out. A module reported as `not started (needs postgres, which is not enabled)` was not checked past its manifest; that is the config, not the module. When a store the config enables cannot be reached, nothing is checked: it exits 1 with `cannot start the modules to check them: ...`. Start the stores first (`docker compose up -d --wait` in the repository).
 

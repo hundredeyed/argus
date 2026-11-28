@@ -37,6 +37,8 @@ const Endpoint = Type.Object({
   description: Type.String(),
   websocket: Type.Boolean(),
   schema: Type.Record(Type.String(), Type.Unknown()),
+  // Last, as it is sent: the serializer writes the properties every endpoint has first. Absent: no agent may call it.
+  agent: Type.Optional(Type.Union([Type.Literal('read'), Type.Literal('write')])),
 })
 
 // GET /core/skill/<module>: what a module is for and every endpoint it has. Endpoints are known once the module's

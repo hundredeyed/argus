@@ -82,6 +82,8 @@ const notes: ArgusModule<NotesApi> = async (app) => {
       schema: {
         description:
           'Adds a note to the table notes.notes and answers it with its new id. When Redis is there, it also adds one to the count of notes ever added.',
+        // An AI agent with write on notes may add one (it only adds: the module edits and deletes nothing).
+        agent: 'write',
         body: AddNoteBody,
         response: { 201: Note },
       },
@@ -99,6 +101,7 @@ const notes: ArgusModule<NotesApi> = async (app) => {
       schema: {
         description:
           'Every note, oldest first, and when Redis is there the count of notes ever added. Changes nothing.',
+        agent: 'read',
         response: { 200: NoteList },
       },
     },

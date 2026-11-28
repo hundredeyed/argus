@@ -120,13 +120,26 @@ const hello: ArgusModule<HelloApi, Static<typeof settings>> = async (app, { gree
   arrays have upper bounds.
 - Body and answer schemas SHOULD carry `examples`: a real value that passes the schema. They are shown with the
   endpoint, so a reader can call it without guessing.
+- A route MAY say that AI agents may call it, with `schema.agent` (core 0.2.1 and later): `'read'` when it only reads,
+  `'write'` when it changes something. Without it, no agent may call the route: an agent reaches only what is marked,
+  through a gateway that checks the agent's level on the module (`read` reaches routes marked `read`; `write` reaches
+  both). The method does not decide it (a `POST` may only read), the route does. Mark only what an agent needs and
+  cannot misuse: not what runs code, reads or writes arbitrary files, shows secrets, changes infrastructure, or acts
+  on other agents. A WebSocket route takes no `agent`: an agent cannot hold one.
 - Errors come in Fastify's shape, `{ statusCode, code, error, message }`: throw an error with a `statusCode` for a 4xx.
 - Logs carry values as fields and a constant message; never log request headers (the token is in them).
 
 ```ts
 app.post(
   '/',
-  { schema: { description: 'Adds a note and answers it with its id.', body: AddNoteBody, response: { 201: Note } } },
+  {
+    schema: {
+      description: 'Adds a note and answers it with its id.',
+      agent: 'write',
+      body: AddNoteBody,
+      response: { 201: Note },
+    },
+  },
   async (request, reply) => { ... },
 )
 ```
@@ -193,11 +206,12 @@ When the server starts, before any module code runs:
 
 When the module starts:
 
-| Check                                                                    | On a breach                               |
-| ------------------------------------------------------------------------ | ----------------------------------------- |
-| the settings fit the exported `settings` schema                          | the module fails: `invalid settings: ...` |
-| every route has `schema.description`                                     | the module fails, naming the route        |
-| the default export is an async function, the return an object or nothing | the module fails                          |
+| Check                                                                         | On a breach                               |
+| ----------------------------------------------------------------------------- | ----------------------------------------- |
+| the settings fit the exported `settings` schema                               | the module fails: `invalid settings: ...` |
+| every route has `schema.description`                                          | the module fails, naming the route        |
+| a route's `schema.agent` is `read`, `write` or absent, and not on a WebSocket | the module fails, naming the route        |
+| the default export is an async function, the return an object or nothing      | the module fails                          |
 
 A module that fails never stops the server or another module. Warnings are logged (`"msg":"module warning"`) and
 listed in `/core/status` and `/core/skill/<module>`.

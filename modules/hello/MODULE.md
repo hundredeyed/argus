@@ -112,6 +112,8 @@ The module reaches nothing outside the process: no files, no network, no child p
 caller can read the greeting and have its own messages sent back to it. The echo socket holds each message in memory
 while it is sent back, so many large messages cost the server memory up to the size limit above.
 
+No route is open to AI agents: none has `schema.agent`.
+
 ## Not for
 
 Real work. It is an example and a smoke test; a module that needs to greet people in earnest should keep its own code

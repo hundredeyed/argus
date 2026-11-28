@@ -14,6 +14,7 @@ export interface Endpoint {
   description: string
   websocket: boolean
   schema: Record<string, unknown> // the route's params, querystring, headers, body and response schemas, when given
+  agent?: 'read' | 'write' // the route's schema.agent: an AI agent may call it, needing that level; absent, none may
 }
 
 export interface ModuleRecord {
