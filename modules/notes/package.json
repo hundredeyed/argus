@@ -1,6 +1,6 @@
 {
   "name": "argus-module-notes",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Short text notes kept in Postgres and counted in Redis when it is there, with add() and list() for other modules: the worked example of a module that uses the stores.",
   "repository": {
@@ -12,8 +12,8 @@
   "dependencies": {},
   "argus": {
     "name": "notes",
-    "core": "^0.2.0",
-    "updated": "2026-11-24",
+    "core": "^0.2.1",
+    "updated": "2026-11-28",
     "needs": {
       "modules": {
         "hello": "^0.2.0"

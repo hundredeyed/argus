@@ -231,8 +231,8 @@ test('the first command makes the default config from the example, beside no mod
   const again = await argus(['modules'], dir, { ARGUS_CONFIG: '' })
   assert.equal(again.code, 0, again.stderr)
   assert.equal(again.stderr, '')
-  assert.match(again.stdout, /^● {2}hello +0\.2\.0 +starts +The example module$/m)
-  assert.match(again.stdout, /^○ {2}notes +0\.2\.0 +disabled +hello, postgres +Short text notes kept in Postgres/m)
+  assert.match(again.stdout, /^● {2}hello +0\.2\.1 +starts +The example module$/m)
+  assert.match(again.stdout, /^○ {2}notes +0\.2\.1 +disabled +hello, postgres +Short text notes kept in Postgres/m)
 })
 
 test('disable says what the next start changes', async () => {
@@ -633,7 +633,7 @@ test("skill prints a module's endpoints as Markdown, from the running server", a
   const { dir, port } = await serving({}, EXAMPLES)
   const r = await argus(['skill', 'hello'], dir)
   assert.equal(r.code, 0, r.stderr)
-  assert.match(r.stdout, /^# hello 0\.2\.0\n\nThe example module: /)
+  assert.match(r.stdout, /^# hello 0\.2\.1\n\nThe example module: /)
   assert.match(r.stdout, /^- state: running$/m)
   assert.match(r.stdout, new RegExp(`^- served at: http://127\\.0\\.0\\.1:${String(port)}/api/hello/$`, 'm'))
   assert.match(
@@ -806,7 +806,7 @@ test('skill alone, without a server, gives the instructions and the modules on d
     r.stdout,
     /^Not known: the endpoints are the routes the core and its modules add when the server starts\./m,
   )
-  assert.match(r.stdout, /^- \*\*hello\*\* 0\.2\.0, starts on the next start: /m)
+  assert.match(r.stdout, /^- \*\*hello\*\* 0\.2\.1, starts on the next start: /m)
   assert.doesNotMatch(r.stdout, /\{\{|<!-- endpoints -->/)
 })
 
@@ -817,13 +817,13 @@ test('skill alone, with a server, lists every endpoint of the core and of each m
   assert.match(r.stdout, /^The Argus server \d+\.\d+\.\d+ answers at http:\/\/127\.0\.0\.1:\d+\. /m)
   assert.ok(r.stdout.indexOf('\n## Endpoints\n') < r.stdout.indexOf('\n## What argus does, and what it does not\n'))
   assert.match(r.stdout, /^- `GET \/core\/skill\/:module`: Everything about one module/m)
-  assert.match(r.stdout, /^### hello 0\.2\.0 \(running\): /m)
+  assert.match(r.stdout, /^### hello 0\.2\.1 \(running\): /m)
   assert.match(r.stdout, /^- `GET \/api\/hello\/echo` \(WebSocket\): /m)
   assert.match(
     r.stdout,
-    /^### notes 0\.2\.0 \(failed\): [^\n]*\n\n- not known: it failed before its code ran \(needs postgres, which is not enabled\)$/m,
+    /^### notes 0\.2\.1 \(failed\): [^\n]*\n\n- not known: it failed before its code ran \(needs postgres, which is not enabled\)$/m,
   )
-  assert.match(r.stdout, /^- \*\*notes\*\* 0\.2\.0, failed: /m)
+  assert.match(r.stdout, /^- \*\*notes\*\* 0\.2\.1, failed: /m)
 })
 
 test('skill all prints the overview and then every module in full', async () => {
@@ -833,7 +833,7 @@ test('skill all prints the overview and then every module in full', async () => 
   const titles = r.stdout.split('\n').filter((line) => line.startsWith('# '))
   assert.deepEqual(
     titles.map((t) => t.replace(/\(argus [^)]+\)/, '(argus)')),
-    ['# Argus: how to work with it (argus)', '# hello 0.2.0', '# notes 0.2.0'],
+    ['# Argus: how to work with it (argus)', '# hello 0.2.1', '# notes 0.2.1'],
   )
   assert.match(r.stdout, /^## Purpose$/m)
   const json = JSON.parse((await argus(['skill', 'all', '--json'], dir)).stdout) as { modules: { name: string }[] }

@@ -30,6 +30,9 @@ The module's folder: `modules/<name>/` unless you were given another. Work on th
 3. **Bring the manifest and code up to the contract** where they fall short, without changing behaviour:
    - `description` in `package.json`: one sentence, at most 200 characters, saying what the module does for its user.
    - every route's `schema.description`: what the endpoint does and what it changes, one or two sentences.
+   - every route's `schema.agent`, left as the module's owner set it: name the routes open to AI agents (`read`,
+     `write`) in `## Security`. Do not add or widen one yourself; suggest it in your report when a route an agent
+     plainly needs, and cannot misuse, has none.
    - a `settings` schema export if the module takes settings and has none (keys with `description`, `default`,
      `examples`; `additionalProperties: false`), replacing hand-written checks of the same settings.
    - `examples` on body and answer schemas: real values that pass the schema.

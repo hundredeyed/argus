@@ -174,6 +174,18 @@ function addEndpoint(record: ModuleRecord, route: RouteOptions & { routePath: st
   if (typeof description !== 'string' || description.trim() === '') {
     throw new Reason(`route ${methods.join(',')} ${url} has no schema.description: say what every endpoint does`)
   }
+  // Untyped module code may give anything here, whatever FastifySchema says.
+  const agent: unknown = route.schema?.agent
+  if (agent !== undefined && agent !== 'read' && agent !== 'write') {
+    throw new Reason(
+      `route ${methods.join(',')} ${url} has schema.agent ${JSON.stringify(agent)}: it is "read", "write" or absent`,
+    )
+  }
+  if (agent !== undefined && route.websocket === true) {
+    throw new Reason(
+      `route ${methods.join(',')} ${url} is a WebSocket and has schema.agent: an agent cannot hold a WebSocket`,
+    )
+  }
   const schema: Record<string, unknown> = {}
   for (const part of SCHEMA_PARTS) {
     const value: unknown = route.schema?.[part]
@@ -182,7 +194,14 @@ function addEndpoint(record: ModuleRecord, route: RouteOptions & { routePath: st
   for (const method of methods) {
     const listed = (m: string) => record.endpoints.some((e) => e.method === m && e.url === url)
     if (listed(method) || (method === 'HEAD' && listed('GET'))) continue
-    record.endpoints.push({ method, url, description: description.trim(), websocket: route.websocket === true, schema })
+    record.endpoints.push({
+      method,
+      url,
+      description: description.trim(),
+      websocket: route.websocket === true,
+      schema,
+      ...(agent !== undefined && { agent }),
+    })
   }
 }
 

@@ -33,6 +33,53 @@ test('a module route without a description fails the module, naming the route; t
   }
 })
 
+test("a route's schema.agent says what AI agents may do with it; a wrong one fails the module", async () => {
+  const modulesDir = await makeModules({
+    marked: {
+      code: `export default async (app) => {
+        app.get('/items', { schema: { description: 'Lists the items.', agent: 'read' } }, async () => [])
+        app.post('/items', { schema: { description: 'Adds an item.', agent: 'write' } }, async () => 'ok')
+        app.delete('/items', { schema: { description: 'Deletes every item.' } }, async () => 'ok')
+      }`,
+    },
+    wrong: {
+      code: `export default async (app) => {
+        app.get('/items', { schema: { description: 'Lists the items.', agent: 'yes' } }, async () => [])
+      }`,
+    },
+    socket: {
+      code: `export default async (app) => {
+        app.get('/live', { websocket: true, schema: { description: 'Live items.', agent: 'read' } }, (s) => s.close())
+      }`,
+    },
+  })
+  const app = await buildServer({ config: testConfig({ modulesDir }), token: TOKEN })
+  try {
+    assert.deepEqual(
+      { ...(await status(app)) },
+      {
+        marked: ['running', undefined],
+        socket: [
+          'failed',
+          'route GET /api/socket/live is a WebSocket and has schema.agent: an agent cannot hold a WebSocket',
+        ],
+        wrong: ['failed', 'route GET /api/wrong/items has schema.agent "yes": it is "read", "write" or absent'],
+      },
+    )
+    const skill = (await get(app, '/core/skill/marked')).json()
+    assert.deepEqual(
+      skill.endpoints.map((e: { method: string; agent?: string }) => [e.method, e.agent]),
+      [
+        ['GET', 'read'],
+        ['POST', 'write'],
+        ['DELETE', undefined],
+      ],
+    )
+  } finally {
+    await app.close()
+  }
+})
+
 test('a module whose package.json has no description is not loaded', async () => {
   const modulesDir = await makeModules({ quiet: { description: '  ' } })
   const app = await buildServer({ config: testConfig({ modulesDir }), token: TOKEN })

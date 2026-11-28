@@ -39,9 +39,9 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7700/core/status
 ```
 
 ```json
-{"version":"0.2.0","stores":{"postgres":false,"redis":false},"modules":[
-  {"name":"hello","folder":"hello","version":"0.2.0","state":"running","needs":{"modules":[],"stores":[]}},
-  {"name":"notes","folder":"notes","version":"0.2.0","state":"failed","needs":{"modules":["hello"],"stores":["postgres"]},"error":"needs postgres, which is not enabled"}]}
+{"version":"0.2.1","stores":{"postgres":false,"redis":false},"modules":[
+  {"name":"hello","folder":"hello","version":"0.2.1","state":"running","needs":{"modules":[],"stores":[]}},
+  {"name":"notes","folder":"notes","version":"0.2.1","state":"failed","needs":{"modules":["hello"],"stores":["postgres"]},"error":"needs postgres, which is not enabled"}]}
 ```
 
 `hello` runs. `notes` fails because it needs Postgres, which is off by default. The server keeps running without it.
@@ -230,16 +230,16 @@ The instructions ship with `argus`, so they always match the installed version, 
 
 `argus` finds the config as the server does: `--config`, else `ARGUS_CONFIG`, else `~/.config/argus/config.json`, made from the example by the first command that needs it (said on stderr). So it works from any folder. Exit codes: 0 when done, 1 when a command is refused (one line, `argus: <reason>`), 2 for a wrong command line (`argus: <reason>`, then a pointer to `--help`).
 
-`argus start` runs the server in the background, in a session of its own (closing the terminal or a Ctrl-C in it does not reach it), with its log in `<stateDir>/server.log`, and returns once it listens, with the module table:
+`argus start` runs the server in the background, in a session of its own (closing the terminal or a Ctrl-C in it does not reach it), with its log in `<stateDir>/server.log`, and returns once it listens, with the module table (each module's description cut to its first clause, and to the terminal's width):
 
 ```
 ✓ started the server in the background (pid 6744)
 server   http://127.0.0.1:7700
 log      ~/.local/state/argus-server/server.log
 
-   MODULE  VERSION  STATE    NEEDS
-●  hello   0.2.0    running
-✗  notes   0.2.0    failed   hello, postgres
+   MODULE  VERSION  STATE    NEEDS            DESCRIPTION
+●  hello   0.2.1    running                   The example module
+✗  notes   0.2.1    failed   hello, postgres  Short text notes kept in Postgres and counted in Redis when it is there
    └ needs postgres, which is not enabled
 
 stop it: argus stop · its log: argus logs -f
@@ -255,9 +255,9 @@ A start that fails exits 1 with the server's own reason, and leaves nothing runn
 config   ~/.config/argus/config.json
 modules  ~/argus/modules
 
-   MODULE  VERSION  NEXT START  NEEDS
-●  hello   0.2.0    starts
-✗  notes   0.2.0    fails       hello, postgres
+   MODULE  VERSION  NEXT START  NEEDS            DESCRIPTION
+●  hello   0.2.1    starts                      The example module
+✗  notes   0.2.1    fails       hello, postgres  Short text notes kept in Postgres and counted in Redis when it is there
    └ needs postgres, which is not enabled
 ```
 
@@ -418,6 +418,7 @@ Every module says what it does, and so does every endpoint it adds. An agent or 
 - `description` in `package.json`: what the module does, in one sentence of at most 200 characters. A module without one is not loaded.
 - `schema.description` on every route, WebSocket routes included: what the endpoint does. The core checks each route as the module adds it; a route without one fails the module, naming the route: `route POST /api/greeter/items/:id has no schema.description: say what every endpoint does`. It is the key `@fastify/swagger` reads too.
 - `examples` on body and answer schemas, as above: `argus skill` shows them with the endpoint.
+- `schema.agent` on a route an AI agent may call: `'read'` (it only reads) or `'write'` (it changes something). Without it no agent may call the route. Mark only what an agent needs and cannot misuse; a WebSocket route takes none. `GET /core/skill/<module>` lists each endpoint's `agent`.
 
 The Argus server adds three things to Fastify:
 
@@ -472,7 +473,7 @@ A module fails when its manifest is invalid, its name is taken twice, it needs a
 The server starts anyway. The failure is logged at error level, and `/core/status` lists the module with its reason:
 
 ```json
-{"name":"notes","folder":"notes","version":"0.2.0","state":"failed","needs":{"modules":["hello"],"stores":["postgres"]},"error":"needs postgres, which is not enabled"}
+{"name":"notes","folder":"notes","version":"0.2.1","state":"failed","needs":{"modules":["hello"],"stores":["postgres"]},"error":"needs postgres, which is not enabled"}
 ```
 
 Every path under its prefix answers 503, including routes it registered before it failed (for a module that fails late, in an `onReady` hook, only the routes it registered do; other paths under its prefix answer 404):

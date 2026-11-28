@@ -171,6 +171,9 @@ reads no files, starts no processes and makes no network calls of its own. Any c
 without limit, which fills the table, and read every note. Do not write secrets in a note: every holder of the token,
 and every module that declares `notes`, can read it back.
 
+AI agents (through the gateway that gives them the routes marked `schema.agent`) may call `GET /api/notes` (`read`)
+and `POST /api/notes` (`write`), as their level on the module allows; `GET /api/notes/greet` is not open to them.
+
 ## Not for
 
 - Data that must be changed or deleted: there is no edit and no delete.
