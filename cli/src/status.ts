@@ -38,12 +38,15 @@ export async function statusCommand(opts: { configPath: string | undefined; json
   print()
   if (live.modules.length === 0) print(paint('dim', 'no modules'))
   else {
+    // The descriptions come from the modules folder: the server's status does not carry them.
+    const described = new Map(records.map((r) => [r.name, r.description]))
     const modules = live.modules.map((m) => ({
       name: nameOf(m),
       version: m.version,
       state: m.state,
       needs: needsOf(m),
       error: m.error,
+      description: described.get(m.name),
     }))
     print(moduleTable('STATE', modules))
   }

@@ -53,6 +53,7 @@ export async function modulesCommand(opts: { configPath: string | undefined; jso
     error: r.error,
     restart: toRestart.has(r.name),
     source: sourceOf(r.name) ?? undefined,
+    description: r.description,
   }))
   print(moduleTable('NEXT START', modules))
   print()
