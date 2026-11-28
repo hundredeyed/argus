@@ -41,7 +41,7 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
 
 ## Read JSON, not the tables
 
-`status`, `modules`, `check`, `skill` and `version` take `--json` (`logs --json` prints the server's raw JSON lines). Parse that; the tables are for people and may change. `argus version --json` is `{ "argus": "0.2.0", "server": { "version": "0.2.0", "url": "http://127.0.0.1:7700" }, "node": "26.13.0" }`, with `server` `null` when no server of the config answers. The human output has no colour codes when it is not written to a terminal (set `NO_COLOR=1` to be sure); its icons (`●` running or starts, `✗` failed, `○` disabled) and words are plain text.
+`status`, `modules`, `check`, `skill` and `version` take `--json` (`logs --json` prints the server's raw JSON lines). Parse that; the tables are for people and may change. `argus version --json` is `{ "argus": "0.2.0", "server": { "version": "0.2.0", "url": "http://127.0.0.1:7700" }, "node": "26.13.0" }`, with `server` `null` when no server of the config answers. The human output has no colour codes when it is not written to a terminal (set `NO_COLOR=1` to be sure); its icons (`●` running or starts, `✗` failed, `○` disabled) and words are plain text. The module tables of `status`, `modules` and `start` end with a `DESCRIPTION` column: each module's description cut to its first clause, and in a terminal cut further to the line's width (with `…`, or left out when there is no room); the whole description is in `argus modules --json`.
 
 `argus modules --json`: what the next start would run. No module code runs, so a module that would fail while starting shows as `starts`.
 

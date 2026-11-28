@@ -200,9 +200,9 @@ test('modules shows what the next start would run, without a server', async () =
   const r = await argus(['modules'], dir)
   assert.equal(r.code, 0, r.stderr)
   assert.deepEqual(tableRows(r.stdout), [
-    ['●', 'a', '0.1.0', 'starts', 'b'],
-    ['●', 'b', '0.1.0', 'starts'],
-    ['✗', 'c', '0.1.0', 'fails', 'postgres', 'needs postgres, which is not enabled'],
+    ['●', 'a', '0.1.0', 'starts', 'b', 'the a test module'],
+    ['●', 'b', '0.1.0', 'starts', 'the b test module'],
+    ['✗', 'c', '0.1.0', 'fails', 'postgres', 'the c test module', 'needs postgres, which is not enabled'],
   ])
 
   const json = await argus(['modules', '--json'], dir)
@@ -231,8 +231,8 @@ test('the first command makes the default config from the example, beside no mod
   const again = await argus(['modules'], dir, { ARGUS_CONFIG: '' })
   assert.equal(again.code, 0, again.stderr)
   assert.equal(again.stderr, '')
-  assert.match(again.stdout, /^● {2}hello +0\.2\.0 +starts$/m)
-  assert.match(again.stdout, /^○ {2}notes +0\.2\.0 +disabled +hello, postgres$/m)
+  assert.match(again.stdout, /^● {2}hello +0\.2\.0 +starts +The example module$/m)
+  assert.match(again.stdout, /^○ {2}notes +0\.2\.0 +disabled +hello, postgres +Short text notes kept in Postgres/m)
 })
 
 test('disable says what the next start changes', async () => {
@@ -311,9 +311,9 @@ test('status shows what the server runs, and the config changes it does not run 
   assert.equal(r.code, 0, r.stderr)
   assert.match(r.stdout, /^stores {3}○ postgres off {3}○ redis off$/m)
   assert.deepEqual(tableRows(r.stdout), [
-    ['●', 'a', '0.1.0', 'running', 'b'],
-    ['●', 'b', '0.1.0', 'running'],
-    ['○', 'c', '0.1.0', 'disabled', 'postgres'],
+    ['●', 'a', '0.1.0', 'running', 'b', 'the a test module'],
+    ['●', 'b', '0.1.0', 'running', 'the b test module'],
+    ['○', 'c', '0.1.0', 'disabled', 'postgres', 'the c test module'],
   ])
   assert.match(r.stdout, /\n✓ the server runs the config as it is\n$/)
 
@@ -471,9 +471,9 @@ test('start runs the server in the background; status, logs and stop find it', a
   const pid = startedPid(started.stdout)
   assert.ok(isAlive(pid))
   assert.deepEqual(tableRows(started.stdout), [
-    ['●', 'a', '0.1.0', 'running', 'b'],
-    ['●', 'b', '0.1.0', 'running'],
-    ['✗', 'c', '0.1.0', 'failed', 'postgres', 'needs postgres, which is not enabled'],
+    ['●', 'a', '0.1.0', 'running', 'b', 'the a test module'],
+    ['●', 'b', '0.1.0', 'running', 'the b test module'],
+    ['✗', 'c', '0.1.0', 'failed', 'postgres', 'the c test module', 'needs postgres, which is not enabled'],
   ])
   const { port } = JSON.parse(fs.readFileSync(path.join(stateDir, 'server.pid'), 'utf8')) as { port: number }
   assert.equal((await fetch(`http://127.0.0.1:${String(port)}/healthz`)).status, 200)
@@ -574,7 +574,7 @@ test('with a background server, disable says a restart is needed, and modules ma
     ],
   )
   const table = await argus(['modules'], dir)
-  assert.match(table.stdout, /^○ {2}b +0\.1\.0 +disabled +↻ restart$/m)
+  assert.match(table.stdout, /^○ {2}b +0\.1\.0 +disabled +↻ restart +the b test module$/m)
   assert.match(table.stdout, /^⚠ the running server does not run this config yet:$/m)
 
   assert.equal((await argus(['restart'], dir)).code, 0)

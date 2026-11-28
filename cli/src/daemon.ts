@@ -13,7 +13,7 @@ import { codeOf } from '../../src/errors.ts'
 import { readOrCreateToken } from '../../src/token.ts'
 import { fetchStatus, serverUrl } from './client.ts'
 import { CliError, field, moduleTable, paint, print, tilde } from './output.ts'
-import { nameOf, needsOf } from './plan.ts'
+import { nameOf, needsOf, plan } from './plan.ts'
 
 const MAIN = path.join(import.meta.dirname, 'main.ts')
 // The longest `start` waits for the server to listen: the stores are probed and every module starts first.
@@ -221,12 +221,14 @@ async function printStarted(config: Config, daemon: Daemon, verb: string): Promi
   const { token, file } = readOrCreateToken(config.stateDir)
   try {
     const live = await fetchStatus(server, token, file)
+    const described = new Map((await plan(config)).records.map((r) => [r.name, r.description]))
     const modules = live.modules.map((m) => ({
       name: nameOf(m),
       version: m.version,
       state: m.state,
       needs: needsOf(m),
       error: m.error,
+      description: described.get(m.name),
     }))
     print()
     print(modules.length === 0 ? paint('dim', 'no modules') : moduleTable('STATE', modules))

@@ -74,9 +74,27 @@ export function table(header: string[], rows: Cell[][]): string[] {
   })
 }
 
+/**
+ * A module's description cut to its first clause: the part before `: ` (`Workspaces from hvm`), and when that is still
+ * long, the part before its first `, ` or ` (`; without a full stop.
+ */
+function shortDescription(description: string): string {
+  const head = (description.split(': ')[0] ?? description).trim().replace(/\.$/, '')
+  if (head.length <= 48) return head
+  const cut = Math.min(...[', ', ' ('].map((mark) => head.indexOf(mark)).filter((at) => at >= 12))
+  return Number.isFinite(cut) ? head.slice(0, cut) : head
+}
+
+// A description that takes no more than `room` columns, cut with an ellipsis.
+const fit = (text: string, room: number): string => (text.length <= room ? text : `${text.slice(0, room - 1)}…`)
+
+// The narrowest a description is shown in; a terminal with less room left shows none.
+const MIN_DESCRIPTION = 12
+
 // A module table: an icon, the name, the version, the state, the needs, where it was installed from (a column only
-// when some module was installed with argus install), and `↻ restart` for a module the running server does not run as
-// the config says; a failed module's reason on a line under it.
+// when some module was installed with argus install), `↻ restart` for a module the running server does not run as the
+// config says (a column only when one needs it), and the module's description cut to its first clause, last, and in a
+// terminal cut to the line's width so that no row wraps; a failed module's reason on a line under it.
 export function moduleTable(
   stateHeader: string,
   modules: {
@@ -87,9 +105,12 @@ export function moduleTable(
     error: string | undefined
     restart?: boolean
     source?: string | undefined
+    description?: string | undefined
   }[],
+  width: number | undefined = process.stdout.isTTY ? process.stdout.columns : undefined,
 ): string {
   const sources = modules.some((m) => m.source !== undefined)
+  const restarts = modules.some((m) => m.restart === true)
   const rows = modules.map((m): Cell[] => {
     const { icon, format } = looks(m.state)
     return [
@@ -99,10 +120,33 @@ export function moduleTable(
       { text: m.state, format },
       { text: m.needs, format: 'dim' },
       ...(sources ? [{ text: m.source ?? '', format: 'dim' } satisfies Cell] : []),
-      m.restart === true ? { text: '↻ restart', format: ['yellow', 'bold'] } : { text: '' },
+      ...(restarts
+        ? [m.restart === true ? ({ text: '↻ restart', format: ['yellow', 'bold'] } satisfies Cell) : { text: '' }]
+        : []),
     ]
   })
-  const header = ['', 'MODULE', 'VERSION', stateHeader, 'NEEDS', ...(sources ? ['SOURCE'] : []), '']
+  const header = [
+    '',
+    'MODULE',
+    'VERSION',
+    stateHeader,
+    'NEEDS',
+    ...(sources ? ['SOURCE'] : []),
+    ...(restarts ? [''] : []),
+  ]
+  // The room the columns before the description leave on a line: each as wide as its widest cell, two spaces apart.
+  const used = header.reduce(
+    (sum, title, i) => sum + Math.max(title.length, ...rows.map((row) => row[i]?.text.length ?? 0)) + 2,
+    0,
+  )
+  const room = width === undefined ? Infinity : width - used
+  if (modules.some((m) => m.description !== undefined) && room >= MIN_DESCRIPTION) {
+    header.push('DESCRIPTION')
+    for (const [i, row] of rows.entries()) {
+      const description = modules[i]?.description
+      row.push({ text: description === undefined ? '' : fit(shortDescription(description), room), format: 'dim' })
+    }
+  }
   const [head = '', ...lines] = table(header, rows)
   const out = [head]
   for (const [i, line] of lines.entries()) {
