@@ -215,6 +215,21 @@ test('modules shows what the next start would run, without a server', async () =
   ])
 })
 
+test('the module table lists the disabled modules last', async () => {
+  const dir = freshDir()
+  writeConfig(dir, { modulesDir: await threeModules(), modules: { a: { enabled: false } } })
+  const r = await argus(['modules'], dir)
+  assert.equal(r.code, 0, r.stderr)
+  assert.deepEqual(
+    tableRows(r.stdout).map((row) => [row[1], row[3]]),
+    [
+      ['b', 'starts'],
+      ['c', 'fails'],
+      ['a', 'disabled'],
+    ],
+  )
+})
+
 test('the first command makes the default config from the example, beside no modules of its own', async () => {
   const dir = freshDir()
   const file = path.join(dir, 'config-home', 'argus', 'config.json')
