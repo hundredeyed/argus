@@ -156,7 +156,7 @@ test("GET /core/skill lists the core's endpoints, each described, and every modu
     const skill = (await get(app, '/core/skill')).json()
     assert.deepEqual(
       skill.endpoints.map((e: { method: string; url: string }) => `${e.method} ${e.url}`),
-      ['GET /healthz', 'GET /core/skill', 'GET /core/skill/:module', 'GET /core/status'],
+      ['GET /healthz', 'GET /core/skill', 'GET /core/skill/:module', 'GET /core/status', 'GET /core/requests'],
     )
     for (const e of skill.endpoints) assert.ok(e.description.length > 20, e.url)
     assert.match(skill.description, /GET \/core\/skill\/<module>/)

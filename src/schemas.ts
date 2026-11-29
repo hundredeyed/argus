@@ -4,6 +4,20 @@ import { Type, type Static } from '@fastify/type-provider-typebox'
 
 export const Health = Type.Object({ status: Type.Literal('ok') })
 
+// GET /core/requests: the last requests the server answered, newest first.
+export const Requests = Type.Object({
+  entries: Type.Array(
+    Type.Object({
+      at: Type.String(),
+      method: Type.String(),
+      path: Type.String(),
+      module: Type.Union([Type.String(), Type.Null()]),
+      status: Type.Integer(),
+      ms: Type.Number(),
+    }),
+  ),
+})
+
 const ModuleState = Type.Union([
   Type.Literal('pending'),
   Type.Literal('running'),
