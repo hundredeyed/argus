@@ -20,9 +20,10 @@ import { answerError, refuse } from './errors.ts'
 import { startModules } from './loader.ts'
 import { findModules } from './manifest.ts'
 import type { Warn } from './manifest.ts'
+import { requestLog } from './requests.ts'
 import { CORE_VERSION, resolveModules, resolveOptions } from './resolve.ts'
 import type { Endpoint, ModuleRecord } from './resolve.ts'
-import { Health, ModuleParams, ModuleSkill, SkillIndex, Status } from './schemas.ts'
+import { Health, ModuleParams, ModuleSkill, Requests, SkillIndex, Status } from './schemas.ts'
 import { connectStores } from './stores.ts'
 
 const PLUGIN_TIMEOUT_MARGIN_MS = 1000
@@ -44,6 +45,7 @@ export interface BuildOptions {
 // The loader logs every module's state as it is settled, so a caller with a logger gets those lines too.
 export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> {
   const { config, token } = opts
+  const requests = requestLog()
   // Fastify's plugin timeout bounds the plugins a module registers inside itself (and onReady hooks). The loader
   // bounds a module's own start and onReady hooks at moduleTimeoutMs; the margin keeps Fastify's timer from ever
   // firing for those first, since a timeout there would reach Fastify and stop the whole start.
@@ -61,6 +63,17 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       // An upgrade's socket has left Node's HTTP server, so closing the server neither waits for nor cuts it. The
       // websocket plugin destroys it in an onResponse hook, which does not run here: it is destroyed once answered.
       if (upgrade) reply.raw.once('finish', () => request.raw.socket.destroy())
+      // No hook runs for these, so the answer is kept for GET /core/requests here.
+      else {
+        reply.raw.once('finish', () => {
+          requests.add({
+            method: request.method,
+            url: request.url,
+            status: reply.statusCode,
+            elapsedMs: reply.elapsedTime,
+          })
+        })
+      }
       const access = checkAccess(request.headers, token, upgrade)
       if (!access.ok) refuse(reply, 401, 'ARGUS_UNAUTHORIZED', access.message)
       else reply.send(error) // with the token, Fastify's own answer
@@ -79,6 +92,22 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       if (request.routeOptions.url === '/healthz' && request.method === 'GET' && !request.ws) return
       const access = checkAccess(request.headers, token, request.ws)
       if (!access.ok) return refuse(reply, 401, 'ARGUS_UNAUTHORIZED', access.message)
+    })
+
+    // Every answered request is kept for GET /core/requests, whatever its status and whoever asked: a refused one, one
+    // no route matched, one a module made through app.argus.inject. Added here, before the modules, so their routes
+    // inherit it. Left out: the two routes a client polls, which would only fill the ring, and WebSocket upgrades,
+    // whose answer is a connection that stays open.
+    app.addHook('onResponse', async (request, reply) => {
+      if (request.ws) return
+      const route = request.routeOptions.url
+      if (request.method === 'GET' && (route === '/healthz' || route === '/core/requests')) return
+      requests.add({
+        method: request.method,
+        url: request.url,
+        status: reply.statusCode,
+        elapsedMs: reply.elapsedTime,
+      })
     })
 
     // app.argus.inject: a route of this server called from inside it, as the operator. The core puts the token on the
@@ -213,6 +242,18 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
           needs: r.needs,
         })),
       }),
+    )
+
+    typed.get(
+      '/core/requests',
+      {
+        schema: {
+          description:
+            'The last 1000 requests the server answered, newest first: when each arrived, its method, its path without the query, the module of /api/<module>/ (null for the core), the status and the milliseconds it took. Kept in memory only; this route and GET /healthz are not in it.',
+          response: { 200: Requests },
+        },
+      },
+      async () => ({ entries: requests.entries() }),
     )
 
     await connectStores(app, config)

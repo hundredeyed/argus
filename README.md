@@ -39,7 +39,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7700/core/status
 ```
 
 ```json
-{"version":"0.2.2","stores":{"postgres":false,"redis":false},"modules":[
+{"version":"0.2.3","stores":{"postgres":false,"redis":false},"modules":[
   {"name":"hello","folder":"hello","version":"0.2.1","state":"running","needs":{"modules":[],"stores":[]}},
   {"name":"notes","folder":"notes","version":"0.2.1","state":"failed","needs":{"modules":["hello"],"stores":["postgres"]},"error":"needs postgres, which is not enabled"}]}
 ```
@@ -160,13 +160,15 @@ The token comes first for every request, including those Fastify refuses before 
 
 ## What the server says about itself
 
-Three routes of the core describe what runs. All need the token.
+Four routes of the core describe what runs and what it was asked. All need the token.
 
 - `GET /core/status`: the stores the config enables, and each module with its state and, when it failed, why.
 - `GET /core/skill`: what an agent needs first: the core's own endpoints, each with what it does, and every module in a line (name, version, state, description, number of endpoints).
 - `GET /core/skill/<module>`: one module: its description, state, needs, and every endpoint it added, each with its method, URL, description, whether it is a WebSocket, and the JSON schemas of what it takes (`params`, `querystring`, `headers`, `body`) and answers (`response`). The endpoints are the routes the module added while it started, so a disabled module, or one that failed before its code ran, has `"endpointsKnown": false`. An unknown module is 404 with the code `ARGUS_MODULE_UNKNOWN`.
 
-`argus skill [<module>]` prints the same as Markdown.
+- `GET /core/requests`: the last 1000 requests the server answered, newest first, as `{"entries":[{"at","method","path","module","status","ms"}]}`: when the request arrived (ISO 8601, UTC), its method, its path as asked without the query, the module of `/api/<module>/…` (`null` for the core's own routes; read off the path, whether or not such a module is loaded), the status answered and the milliseconds it took. Every answered request is there whatever its status, a refused one and one no route matched included, and so is a request a module made from inside the server (`app.argus.inject`), with nothing that tells it apart. Not kept: `GET /core/requests` itself, `GET /healthz`, and WebSocket upgrades. Nothing of the caller, the headers, the query or the bodies is kept, so the token is never in it. The list is in memory only: a restart starts it empty, and the 1001st request drops the oldest.
+
+`argus skill [<module>]` prints the first three as Markdown.
 
 ## The modules
 

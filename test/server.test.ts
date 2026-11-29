@@ -57,7 +57,7 @@ test('starts with no stores and an empty modules folder', async () => {
   try {
     const r = await app.inject({ url: '/core/status', headers: auth })
     assert.equal(r.statusCode, 200)
-    assert.deepEqual(r.json(), { version: '0.2.2', stores: { postgres: false, redis: false }, modules: [] })
+    assert.deepEqual(r.json(), { version: '0.2.3', stores: { postgres: false, redis: false }, modules: [] })
   } finally {
     await app.close()
   }
