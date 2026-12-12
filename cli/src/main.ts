@@ -52,8 +52,8 @@ const COMMAND_HELP = [
   ],
   [
     'update [<module>]',
-    'update installed modules, breaking none',
-    'move installed modules to the newest versions that break no module; one that cannot move says why (--dry-run: say, change nothing)',
+    'update argus and installed modules, breaking none',
+    'move argus itself (the branch its checkout follows) and installed modules to the newest versions that break no module; what cannot move says why (--dry-run: say, change nothing; a module named: only it)',
   ],
   ['remove <module>', 'remove an installed module', 'delete a module installed with install, unless another needs it'],
   [
@@ -81,7 +81,7 @@ const COMMAND_HELP = [
 
 const OPTION_HELP = [
   ['--config <path>', 'the config file, as for the server; else ARGUS_CONFIG, else ~/.config/argus/config.json'],
-  ['--json', 'status, modules, skill, check and version: print JSON; logs: the raw JSON lines'],
+  ['--json', 'status, modules, skill, check, update and version: print JSON; logs: the raw JSON lines'],
   ['-f, --follow', 'logs: keep printing new lines until Ctrl-C'],
   ['-n, --lines <n>', 'logs: how many of the last lines to print first (40)'],
   ['--dry-run', 'update: what it would update, and why not; nothing is changed'],
@@ -146,7 +146,7 @@ const COMMANDS = [
 type Command = (typeof COMMANDS)[number]
 
 // The commands that can print JSON.
-const JSON_COMMANDS = new Set<Command>(['status', 'modules', 'logs', 'skill', 'check', 'version'])
+const JSON_COMMANDS = new Set<Command>(['status', 'modules', 'logs', 'skill', 'check', 'update', 'version'])
 
 const isCommand = (value: string): value is Command => (COMMANDS as readonly string[]).includes(value)
 
@@ -225,7 +225,7 @@ async function run({ command, module, value, configPath, json, follow, lines, dr
     case 'install':
       return installCommand(module, { configPath })
     case 'update':
-      return updateCommand(module, { configPath, dryRun })
+      return updateCommand(module, { configPath, dryRun, json })
     case 'remove':
       // parse() makes sure remove has its module.
       return removeCommand(module ?? '', { configPath })

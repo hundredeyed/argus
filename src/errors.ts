@@ -10,6 +10,8 @@ export type RefusalCode =
   | 'ARGUS_MODULE_FAILED'
   | 'ARGUS_MODULE_DISABLED'
   | 'ARGUS_MODULE_UNKNOWN'
+  | 'ARGUS_UNSUPPORTED'
+  | 'ARGUS_UPDATE_RUNNING'
 
 // A refusal by the core, in the shape of Fastify's own error answers: { statusCode, code, error, message }.
 export function refuse(reply: FastifyReply, status: number, code: RefusalCode, message: string): FastifyReply {

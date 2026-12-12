@@ -25,16 +25,24 @@ afterEach(() => {
   children.clear()
 })
 
-// `argus ...args` with the config dir/argus.config.json, a home and state of its own, no colour.
-function argus(args: string[], dir: string): Promise<Result> {
+// The environment of an argus run for the config dir/argus.config.json: a home and state of its own, no colour, and
+// no core to update (the checkout the tests run from is never moved) unless `core` names a repository made here.
+function envFor(dir: string, core = ''): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     HOME: path.join(dir, 'home'),
     XDG_CONFIG_HOME: path.join(dir, 'config-home'),
     XDG_STATE_HOME: path.join(dir, 'xdg'),
     ARGUS_CONFIG: path.join(dir, 'argus.config.json'),
+    ARGUS_CORE_DIR: core,
   }
   delete env.FORCE_COLOR
+  return env
+}
+
+// `argus ...args` with that environment.
+function argus(args: string[], dir: string, core = ''): Promise<Result> {
+  const env = envFor(dir, core)
   const child = spawn(process.execPath, [ARGUS, ...args], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] })
   children.add(child)
   const out = { stdout: '', stderr: '' }
@@ -326,4 +334,259 @@ test('update follows a branch when a repository has no versions, and leaves a cl
   const changed = await argus(['update'], dir)
   assert.match(changed.stdout, /edge\s+0\.1\.1\s+.*has local changes: not updated/)
   assert.equal(versionIn(dir, 'edge'), '0.1.1')
+})
+
+// ---- The core's own checkout
+
+// The core's lock file as npm writes it for a package without packages.
+const lockOf = (version: string) =>
+  `${JSON.stringify({ name: 'argus-core-test', version, lockfileVersion: 3, requires: true, packages: { '': { name: 'argus-core-test', version } } }, null, 2)}\n`
+
+// Commits a version of a made-up core in its repository: only what argus update reads of one.
+function coreRelease(origin: string, version: string, more: Record<string, string> = {}): void {
+  const pkg = { name: 'argus-core-test', version, private: true }
+  fs.writeFileSync(path.join(origin, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`)
+  fs.writeFileSync(path.join(origin, 'package-lock.json'), lockOf(version))
+  for (const [file, text] of Object.entries(more)) fs.writeFileSync(path.join(origin, file), text)
+  git(['add', '-A'], origin)
+  git(['commit', '--quiet', '-m', `core ${version}`], origin)
+}
+
+// A made-up core: its repository, and a checkout of it that follows the repository's branch, as a server has one.
+function coreCheckout(dir: string, version: string): { origin: string; core: string } {
+  const origin = path.join(dir, 'repos', 'core')
+  fs.mkdirSync(origin, { recursive: true })
+  git(['init', '--quiet', '-b', 'main'], origin)
+  coreRelease(origin, version)
+  const core = path.join(dir, 'core')
+  git(['clone', '--quiet', origin, core], dir)
+  return { origin, core }
+}
+
+const head = (repo: string): string => git(['rev-parse', 'HEAD'], repo).toString().trim()
+
+interface Report {
+  dryRun: boolean
+  changed: boolean
+  core: { now: string; commit: string; latest: string; latestCommit: string; result: string; notes: string[] } | null
+  modules: { name: string; now: string; latest: string; to: string | null; result: string; notes: string[] }[]
+}
+
+test('update moves argus itself along its branch, with the modules that need the new one, or holds it back', async () => {
+  const dir = fresh()
+  const { origin, core } = coreCheckout(dir, '0.1.0')
+  // A module that takes this argus and not the one to come.
+  const repo = repository(dir, 'old', [{ version: '0.1.0', core: '<50.0.0' }])
+  assert.equal((await argus(['install', repo], dir)).code, 0)
+
+  // Level with its branch: nothing to take, and a module named leaves the core out.
+  const level = await argus(['update', '--dry-run', '--json'], dir, core)
+  assert.equal(level.code, 0, level.stderr)
+  const first: Report = JSON.parse(level.stdout)
+  assert.equal(first.changed, false)
+  assert.deepEqual(first.core, {
+    now: '0.1.0',
+    commit: head(core).slice(0, 7),
+    latest: '0.1.0',
+    latestCommit: head(core).slice(0, 7),
+    result: 'current',
+    notes: [],
+  })
+  assert.deepEqual(first.modules, [
+    { name: 'old', now: '0.1.0', latest: '0.1.0', to: null, result: 'current', notes: [] },
+  ])
+  assert.equal((JSON.parse((await argus(['update', 'old', '--json'], dir, core)).stdout) as Report).core, null)
+
+  // The branch moves to an argus the module does not take: the core stays, and says who holds it.
+  coreRelease(origin, '99.0.0')
+  const held = await argus(['update'], dir, core)
+  assert.equal(held.code, 0, held.stderr)
+  assert.match(held.stdout, /\(argus\)\s+0\.1\.0 [0-9a-f]+\s+99\.0\.0 [0-9a-f]+\s+stays at 0\.1\.0/)
+  assert.match(held.stdout, /└ old 0\.1\.0 needs argus <50\.0\.0, argus would be 99\.0\.0/)
+  assert.equal(readJson(path.join(core, 'package.json')).version, '0.1.0')
+
+  // A module the config disables holds nothing back; enabled again, it does.
+  assert.equal((await argus(['disable', 'old'], dir)).code, 0)
+  const free: Report = JSON.parse((await argus(['update', '--dry-run', '--json'], dir, core)).stdout)
+  assert.equal(free.core?.result, 'update')
+  assert.equal(free.changed, true)
+  assert.equal((await argus(['enable', 'old'], dir)).code, 0)
+
+  // A version of the module the new argus runs too: the core moves, and the module with it. (The check after the
+  // move is made by the argus the test runs, not the made-up one, so the version takes both.) npm has written the lock
+  // file meanwhile, as it does on a server; that does not stop the move.
+  release(repo, 'old', { version: '0.2.0', core: '*' })
+  fs.appendFileSync(path.join(core, 'package-lock.json'), '\n')
+  const dry = await argus(['update', '--dry-run'], dir, core)
+  assert.match(dry.stdout, /\(argus\)\s+0\.1\.0 [0-9a-f]+\s+99\.0\.0 [0-9a-f]+\s+would update to 99\.0\.0/)
+  assert.match(dry.stdout, /old\s+0\.1\.0\s+0\.2\.0\s+would update to 0\.2\.0/)
+  assert.equal(head(core) === head(origin), false)
+  const both = await argus(['update', '--json'], dir, core)
+  assert.equal(both.code, 0, both.stderr)
+  const moved: Report = JSON.parse(both.stdout)
+  assert.equal(moved.changed, true)
+  assert.equal(moved.core?.result, 'update')
+  assert.deepEqual(moved.modules, [
+    { name: 'old', now: '0.1.0', latest: '0.2.0', to: '0.2.0', result: 'update', notes: [] },
+  ])
+  assert.equal(head(core), head(origin))
+  assert.equal(readJson(path.join(core, 'package.json')).version, '99.0.0')
+  assert.equal(versionIn(dir, 'old'), '0.2.0')
+})
+
+test('an update of argus goes back with the modules when one breaks the contract, and leaves changes of its own', async () => {
+  const dir = fresh()
+  const { origin, core } = coreCheckout(dir, '0.1.0')
+  const repo = repository(dir, 'base', [{ version: '0.1.0' }])
+  assert.equal((await argus(['install', repo], dir)).code, 0)
+  const before = head(core)
+
+  // The new version of the module does not start: nothing stays moved, the core neither.
+  coreRelease(origin, '0.1.1')
+  release(repo, 'base', { version: '0.2.0', code: 'export default async () => { throw new Error("no") }\n' })
+  const broken = await argus(['update'], dir, core)
+  assert.equal(broken.code, 1)
+  assert.match(broken.stderr, /argus 0\.1\.1 [0-9a-f]+ with these updates breaks the module contract \(base: /)
+  assert.match(broken.stderr, /nothing was updated/)
+  assert.equal(head(core), before)
+  assert.equal(readJson(path.join(core, 'package.json')).version, '0.1.0')
+  assert.equal(versionIn(dir, 'base'), '0.1.0')
+
+  // Changes of its own in a file the update brings: the core is left as it is, and says where.
+  coreRelease(origin, '0.1.2', { 'notes.txt': 'theirs\n' })
+  git(['pull', '--quiet'], core)
+  coreRelease(origin, '0.1.3', { 'notes.txt': 'theirs, again\n' })
+  fs.writeFileSync(path.join(core, 'notes.txt'), 'mine\n')
+  const mine = await argus(['update', 'base', '--dry-run'], dir, core)
+  assert.equal(mine.code, 0, mine.stderr)
+  const changed = await argus(['update', '--dry-run'], dir, core)
+  assert.match(changed.stdout, /\(argus\)\s+0\.1\.2 [0-9a-f]+\s+0\.1\.3 [0-9a-f]+\s+has local changes: not updated/)
+  assert.match(changed.stdout, /└ it has changes of its own in notes\.txt/)
+
+  // A commit checked out, not a branch: it follows nothing.
+  git(['checkout', '--quiet', '--', 'notes.txt'], core)
+  git(['checkout', '--quiet', '--detach'], core)
+  const pinned = await argus(['update', '--dry-run'], dir, core)
+  assert.match(pinned.stdout, /\(argus\)\s+0\.1\.2 [0-9a-f]+\s+0\.1\.2 [0-9a-f]+\s+follows no branch: not updated/)
+})
+
+// ---- A running server, updating itself
+
+// A module whose one route says which version of it runs.
+const SAYS = (version: string) =>
+  `export default async (app) => {
+  app.get('/which', { schema: { description: 'Which version runs.' } }, async () => ({ version: '${version}' }))
+}\n`
+
+test('a running server updates itself when asked, and restarts in place to run what moved', async () => {
+  const dir = fresh()
+  const { origin, core } = coreCheckout(dir, '0.1.0')
+  const repo = repository(dir, 'base', [{ version: '0.1.0', code: SAYS('0.1.0') }])
+  assert.equal((await argus(['install', repo], dir)).code, 0)
+  const token = (await argus(['token'], dir)).stdout.trim()
+
+  const server = spawn(process.execPath, [ARGUS, 'serve'], {
+    cwd: dir,
+    env: envFor(dir, core),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  children.add(server)
+  const out = { stdout: '', stderr: '' }
+  server.stdout.setEncoding('utf8').on('data', (d: string) => (out.stdout += d))
+  server.stderr.setEncoding('utf8').on('data', (d: string) => (out.stderr += d))
+  // The port of the nth start: each start of the server logs one `listening` line.
+  const listened = async (nth: number): Promise<number> => {
+    const deadline = Date.now() + CHILD_DEADLINE_MS
+    for (;;) {
+      const ports = out.stdout
+        .split('\n')
+        .filter((line) => line.includes('"listening"'))
+        .map((line) => JSON.parse(line).port as number)
+      const port = ports[nth - 1]
+      if (port !== undefined) return port
+      assert.equal(server.exitCode, null, `the server exited: ${out.stderr}\n${out.stdout}`)
+      assert.ok(Date.now() < deadline, `start ${nth} of the server was not seen: ${out.stderr}\n${out.stdout}`)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  }
+  const ask = async (port: number, url: string, method = 'GET'): Promise<{ status: number; body: any }> => {
+    const answer = await fetch(`http://127.0.0.1:${port}${url}`, {
+      method,
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(5000),
+    })
+    return { status: answer.status, body: await answer.json() }
+  }
+  // GET /core/updates once its check has ended.
+  const checked = async (port: number, query = ''): Promise<any> => {
+    let { body } = await ask(port, `/core/updates${query}`)
+    const deadline = Date.now() + CHILD_DEADLINE_MS
+    while (body.checking === true || body.checkedAt === null) {
+      assert.ok(Date.now() < deadline, `the check did not end: ${JSON.stringify(body)}`)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      ;({ body } = await ask(port, '/core/updates'))
+    }
+    return body
+  }
+
+  const first = await listened(1)
+  const level = await checked(first)
+  assert.equal(level.error, null)
+  assert.equal(level.available, false)
+  assert.equal(level.core.result, 'current')
+  assert.equal(level.last, null)
+  assert.deepEqual((await ask(first, '/api/base/which')).body, { version: '0.1.0' })
+
+  // Both repositories move on; the server finds it when a check is asked for.
+  release(repo, 'base', { version: '0.2.0', code: SAYS('0.2.0') })
+  coreRelease(origin, '0.1.1')
+  const found = await checked(first, '?refresh=true')
+  assert.equal(found.available, true)
+  assert.equal(found.core.result, 'update')
+  assert.equal(found.core.latest, '0.1.1')
+  assert.deepEqual(
+    found.modules.map((m: any) => [m.name, m.now, m.to, m.result]),
+    [['base', '0.1.0', '0.2.0', 'update']],
+  )
+
+  // Asked to update, it moves both and starts again in the same process, running the module's new version.
+  const { pid } = server
+  assert.deepEqual(await ask(first, '/core/update', 'POST'), { status: 202, body: { started: true } })
+  const second = await listened(2)
+  assert.equal(server.pid, pid)
+  assert.equal(server.exitCode, null)
+  assert.deepEqual((await ask(second, '/api/base/which')).body, { version: '0.2.0' })
+  assert.equal(head(core), head(origin))
+  const after = await checked(second)
+  assert.equal(after.updating, false)
+  assert.equal(after.available, false)
+  assert.equal(after.last.ok, true)
+  assert.equal(after.last.restarted, true)
+  assert.deepEqual(
+    after.last.moved.map((m: any) => [m.core, m.name, m.to.split(' ')[0]]),
+    [
+      [true, 'argus', '0.1.1'],
+      [false, 'base', '0.2.0'],
+    ],
+  )
+
+  // Asked again with nothing to take, it stays as it is; a restart alone can be asked for too.
+  assert.equal((await ask(second, '/core/update', 'POST')).status, 202)
+  const deadline = Date.now() + CHILD_DEADLINE_MS
+  for (;;) {
+    const { body } = await ask(second, '/core/updates')
+    if (body.updating === false && body.last.restarted === false) break
+    assert.ok(Date.now() < deadline, `the second update did not end: ${JSON.stringify(body)}`)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  assert.deepEqual(await ask(second, '/core/restart', 'POST'), { status: 202, body: { restarting: true } })
+  const third = await listened(3)
+  assert.equal((await ask(third, '/core/status')).status, 200)
+  assert.equal(server.pid, pid)
+
+  // It still stops as a server does.
+  const stopped = new Promise<number | null>((resolve) => server.on('close', resolve))
+  server.kill('SIGTERM')
+  assert.equal(await stopped, 0, out.stderr)
+  children.delete(server)
 })

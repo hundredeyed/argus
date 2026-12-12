@@ -25,7 +25,7 @@ Argus is two things: **the Argus server** and **argus**, its command line (the t
 | `argus enable <module>`          | no                             | the config file                     |
 | `argus disable <module>`         | no                             | the config file                     |
 | `argus install [<repo>[@<ver>]]` | no (checks the module itself)  | the modules folder, the config file |
-| `argus update [<module>]`        | no (checks the modules itself) | the modules folder                  |
+| `argus update [<module>]`        | no (checks the modules itself) | the modules folder, argus itself    |
 | `argus remove <module>`          | no                             | the modules folder, the config file |
 | `argus skill [<module> \| all]`  | for endpoints                  | no                                  |
 | `argus check [<module>]`         | no (starts the modules itself) | no                                  |
@@ -41,7 +41,7 @@ argus reads the config the way the server does: `--config <path>`, else the `ARG
 
 ## Read JSON, not the tables
 
-`status`, `modules`, `check`, `skill` and `version` take `--json` (`logs --json` prints the server's raw JSON lines). Parse that; the tables are for people and may change. `argus version --json` is `{ "argus": "0.2.2", "server": { "version": "0.2.3", "url": "http://127.0.0.1:7700" }, "node": "26.13.0" }`, with `server` `null` when no server of the config answers. The human output has no colour codes when it is not written to a terminal (set `NO_COLOR=1` to be sure); its icons (`●` running or starts, `✗` failed, `○` disabled) and words are plain text. The module tables of `status`, `modules` and `start` list disabled modules last, and end with a `DESCRIPTION` column: each module's description cut to its first clause, and in a terminal cut further to the line's width (with `…`, or left out when there is no room); the whole description is in `argus modules --json`.
+`status`, `modules`, `check`, `skill`, `update` and `version` take `--json` (`logs --json` prints the server's raw JSON lines). Parse that; the tables are for people and may change. `argus version --json` is `{ "argus": "0.2.2", "server": { "version": "0.2.3", "url": "http://127.0.0.1:7700" }, "node": "26.13.0" }`, with `server` `null` when no server of the config answers. The human output has no colour codes when it is not written to a terminal (set `NO_COLOR=1` to be sure); its icons (`●` running or starts, `✗` failed, `○` disabled) and words are plain text. The module tables of `status`, `modules` and `start` list disabled modules last, and end with a `DESCRIPTION` column: each module's description cut to its first clause, and in a terminal cut further to the line's width (with `…`, or left out when there is no room); the whole description is in `argus modules --json`.
 
 `argus modules --json`: what the next start would run. No module code runs, so a module that would fail while starting shows as `starts`.
 
@@ -154,6 +154,8 @@ A module may live in a git repository of its own (named `argus-<module>`). `argu
 - It then checks the module against the contract, as `argus check` does; one that breaks it is not installed, and the version there before stays.
 - `argus install` alone installs every module the config has a `source` for and the modules folder lacks: a new machine, or a folder cleared.
 - `argus update` moves every installed module to the newest version its source allows that breaks no module, moving two together when they work only in their new versions together. `argus update <module>` moves that one only. Each row says `updated to`, `up to date`, `stays at` with the reasons under it (`└ dep needs base ^0.1.0: 0.2.0 would break it`, `└ 0.3.0 is outside owner/repo@^0.2`), `pinned at` (a source with an exact version) or `has local changes`. `--dry-run` prints the same and changes nothing. Run it first when the operator asks what an update would do.
+- `argus update` (without a module) also updates argus itself, the row `(argus)`: the core's own git checkout moves along the branch it follows when that branch is ahead, shown as version and commit (`0.2.3 9149c45`). It moves only when every enabled module that works now works with the new core, as it is or in a version it moves to at the same time; otherwise it `stays at` its version with the modules that hold it under it. It says `follows no branch: not updated` for a checkout of a commit or a tag, and `has local changes: not updated` for one with commits or changes of its own in the way. If a module breaks the contract after the move, the core and the modules go back and the command exits 1 (`... breaks the module contract (...): nothing was updated`).
+- `argus update --json` (with or without `--dry-run`) prints `{ "dryRun": false, "changed": true, "core": { "now", "commit", "latest", "latestCommit", "result", "notes" } | null, "modules": [{ "name", "now", "latest", "to", "result", "notes" }] }` and never restarts the server. `result` is `update`, `current`, `held` (cannot take something newer: `notes` say why), `pinned`, `changed` or `missing`; `changed` at the top says whether anything moved (or would).
 - `argus remove <module>` deletes a module installed with install and its config entry, its settings with it. It refuses while another module needs it (remove that one first), and when the module's folder has changes of its own (commit or discard them first).
 - All three take a restart to apply (or restart at once with `autoRestart` on), as `enable` does. Installing a module runs its code in the server with the server's rights: install only from sources the operator trusts.
 
@@ -167,6 +169,8 @@ Prefer the background commands: they return, and they say whether the start work
 - `argus logs`: the last lines of its log (`-n <lines>`, default 40); `-f` keeps printing until interrupted, so do not run `-f` without a time limit. Piped or with `--json` the lines are the server's raw JSON lines.
 
 The background server's files are in the config's `stateDir`: `server.pid` and `server.log` (the log of the start before is `server.log.1`). `argus status` shows the pid under `process`, and in JSON as `background` (`null` when the server was not started with `argus start`).
+
+A running server can also be told over HTTP, with the token, by a client that has no shell on its machine: `GET /core/updates` (what `argus update --dry-run --json` found at the last check, with `available`, `checking`, `updating` and `last`), `POST /core/update` (runs `argus update`, then restarts the server when something moved) and `POST /core/restart` (restarts it in place: the same process id, however it was started). They are for the operator's clients; the same rule holds as for the commands: do not update or restart a server you did not start without asking.
 
 `argus serve` runs the same server in the foreground instead, logging to its terminal until SIGINT or SIGTERM; `stop`, `restart` and `logs` do not see a server started that way. Stopping a server is the operator's call: ask before you stop or restart one you did not start.
 

@@ -16,12 +16,13 @@ import { readConfig } from '../../src/config.ts'
 import type { Config } from '../../src/config.ts'
 import { findModules, readModuleAt } from '../../src/manifest.ts'
 import { CORE_VERSION } from '../../src/resolve.ts'
-import { checkModules } from './check.ts'
+import type { UpdateReportAnswer } from '../../src/schemas.ts'
+import { checkModules, checkModulesAfresh } from './check.ts'
 import { editConfig, isObject } from './configfile.ts'
 import type { Obj } from './configfile.ts'
 import { applyToServer } from './drift.ts'
-import { git, gitOk, installPackages } from './git.ts'
-import { CliError, paint, print, table, tilde } from './output.ts'
+import { git, gitOk, installCorePackages, installPackages } from './git.ts'
+import { CliError, paint, print, printJson, table, tilde } from './output.ts'
 import type { Cell } from './output.ts'
 
 // ---- Where a module comes from
@@ -187,11 +188,14 @@ async function manifestAt(dir: string, rev: string): Promise<Module | string> {
 
 const fits = (version: string, range: string) => semver.satisfies(version, range, { includePrerelease: true })
 
-// Why `m` cannot be there with `others`: this core, the modules it needs, the modules that need it. Empty when it can.
-function problemsOf(m: Module, others: ReadonlyMap<string, Module>): string[] {
+// Why `m` cannot be there with `others`: the core, the modules it needs, the modules that need it. Empty when it can.
+// `core` is the core's version: this one's, or the one an update would move it to.
+function problemsOf(m: Module, others: ReadonlyMap<string, Module>, core = CORE_VERSION): string[] {
   const problems: string[] = []
-  if (!fits(CORE_VERSION, m.core))
-    problems.push(`${m.name} ${m.version} needs argus ${m.core}, this argus is ${CORE_VERSION}`)
+  if (!fits(core, m.core)) {
+    const whose = core === CORE_VERSION ? `this argus is ${core}` : `argus would be ${core}`
+    problems.push(`${m.name} ${m.version} needs argus ${m.core}, ${whose}`)
+  }
   for (const [need, range] of Object.entries(m.ranges)) {
     const dep = others.get(need)
     if (dep === undefined) problems.push(`${m.name} ${m.version} needs ${need} ${range}, which is not installed`)
@@ -459,7 +463,7 @@ async function installFromConfig(config: Config, file: string | null, configPath
   if (failures.size > 0) process.exitCode = 1
 }
 
-// ---- argus update
+// ---- What a module may be updated to
 
 interface Plan {
   name: string
@@ -539,18 +543,19 @@ function forward(plan: Plan, state: ReadonlyMap<string, Module>, moved: Readonly
 }
 
 // Problems of `m` itself (this core, a module it needs), not of the modules that need it: those are theirs.
-const ownProblems = (m: Module, state: ReadonlyMap<string, Module>): string[] =>
-  problemsOf(m, without(state, m.name)).filter((p) => p.startsWith(`${m.name} `))
+const ownProblems = (m: Module, state: ReadonlyMap<string, Module>, core: string): string[] =>
+  problemsOf(m, without(state, m.name), core).filter((p) => p.startsWith(`${m.name} `))
 
 // The first need `state` does not meet, of a module that had all of its own met before; 'core' for a module this
 // core cannot run; null when every one is met.
 function firstUnmet(
   state: ReadonlyMap<string, Module>,
   before: ReadonlySet<string>,
+  core: string,
 ): { needer: string; need: string; range: string } | 'core' | null {
   for (const m of state.values()) {
     if (before.has(m.name)) continue
-    if (!fits(CORE_VERSION, m.core)) return 'core'
+    if (!fits(core, m.core)) return 'core'
     for (const [need, range] of Object.entries(m.ranges)) {
       const dep = state.get(need)
       if (dep === undefined || !fits(dep.version, range)) return { needer: m.name, need, range }
@@ -567,13 +572,14 @@ function tryMove(
   there: ReadonlyMap<string, Module>,
   plan: Plan,
   choice: Choice,
+  core: string,
 ): Map<string, Choice> | null {
-  const before = new Set([...there.values()].filter((m) => ownProblems(m, there).length > 0).map((m) => m.name))
+  const before = new Set([...there.values()].filter((m) => ownProblems(m, there, core).length > 0).map((m) => m.name))
   const state = new Map(there).set(plan.name, choice.module)
   const moved = new Map<string, Choice>([[plan.name, choice]])
   // Each step moves one more module, so there are at most as many steps as plans.
   for (let step = 0; step <= plans.length; step += 1) {
-    const unmet = firstUnmet(state, before)
+    const unmet = firstUnmet(state, before, core)
     if (unmet === null) return moved
     if (unmet === 'core' || !state.has(unmet.need)) return null
     const { needer, need } = unmet
@@ -584,7 +590,7 @@ function tryMove(
       const tried = new Map(state).set(mover, c.module)
       const range = tried.get(needer)?.ranges[need]
       const dep = tried.get(need)
-      return fits(CORE_VERSION, c.module.core) && dep !== undefined && (range === undefined || fits(dep.version, range))
+      return fits(core, c.module.core) && dep !== undefined && (range === undefined || fits(dep.version, range))
     })
     if (fix === undefined) return null
     state.set(mover, fix.module)
@@ -595,13 +601,13 @@ function tryMove(
 
 // Moves each module to the newest candidate that breaks nothing, with the modules it must move along, until nothing
 // moves: a module held back by another may move once that one has.
-function settle(plans: Plan[], there: Map<string, Module>): void {
+function settle(plans: Plan[], there: Map<string, Module>, core: string): void {
   let progress = true
   while (progress) {
     progress = false
     for (const plan of plans) {
       for (const choice of forward(plan, there, new Map())) {
-        const moved = tryMove(plans, there, plan, choice)
+        const moved = tryMove(plans, there, plan, choice, core)
         if (moved === null) continue
         for (const [name, c] of moved) {
           const target = plans.find((p) => p.name === name)
@@ -618,18 +624,152 @@ function settle(plans: Plan[], there: Map<string, Module>): void {
 }
 
 // Why the newest candidate was not taken, given where every module ends up.
-function heldBack(plan: Plan, there: ReadonlyMap<string, Module>): string[] {
+function heldBack(plan: Plan, there: ReadonlyMap<string, Module>, core: string): string[] {
   const reasons: string[] = []
   const [newest] = plan.candidates
   if (newest !== undefined && newest !== plan.chosen)
-    reasons.push(...problemsOf(newest.module, without(there, plan.name)))
+    reasons.push(...problemsOf(newest.module, without(there, plan.name), core))
   if (plan.outside !== null) reasons.push(plan.outside)
   return reasons
 }
 
+// ---- The core's own checkout
+
+// npm's own file: `npm install` rewrites it, and left changed it would refuse the move.
+const LOCK = 'package-lock.json'
+
+// The checkout argus update moves: the one this argus runs from. ARGUS_CORE_DIR names another; empty, none (the tests
+// set it so, which leaves the checkout they run from alone).
+const coreDir = (): string => process.env.ARGUS_CORE_DIR ?? path.resolve(import.meta.dirname, '..', '..')
+
+interface CorePlan {
+  dir: string
+  now: string // the version there
+  commit: string // and its commit: a commit may change argus and leave the version
+  latest: string // the same two at the head of the branch it follows
+  latestCommit: string
+  target: string | null // the commit to move to, when the branch is ahead of this checkout
+  result: 'update' | 'current' | 'pinned' | 'changed' | 'held'
+  notes: string[]
+}
+
+const linesOf = (text: string): string[] => text.split('\n').filter((line) => line !== '')
+
+async function coreVersionAt(dir: string, rev: string): Promise<string> {
+  try {
+    const pkg: unknown = JSON.parse(await git(['show', `${rev}:package.json`], dir))
+    return isObject(pkg) && typeof pkg.version === 'string' ? pkg.version : '?'
+  } catch {
+    return '?'
+  }
+}
+
+// What the core may be updated to: the head of the branch its checkout follows, when that is ahead of it. Fetches
+// from its repository. Null when the core is no git checkout: then it is not argus update's to move.
+async function planCore(dir: string): Promise<CorePlan | null> {
+  if (dir === '' || !isClone(dir)) return null
+  const head = await git(['rev-parse', 'HEAD'], dir)
+  const now = await coreVersionAt(dir, head)
+  const commit = await git(['rev-parse', '--short', head], dir)
+  const plan: CorePlan = {
+    dir,
+    now,
+    commit,
+    latest: now,
+    latestCommit: commit,
+    target: null,
+    result: 'current',
+    notes: [],
+  }
+  // A commit or a tag checked out, or a branch that follows none of a repository: it does not move.
+  if (!(await gitOk(['rev-parse', '--verify', '--quiet', '@{upstream}'], dir))) return { ...plan, result: 'pinned' }
+  await git(['fetch', '--quiet'], dir)
+  const target = await git(['rev-parse', '@{upstream}'], dir)
+  // Level with its branch, or ahead of it (where argus is developed): nothing to take.
+  if (target === head || (await gitOk(['merge-base', '--is-ancestor', target, head], dir))) return plan
+  plan.latest = await coreVersionAt(dir, target)
+  plan.latestCommit = await git(['rev-parse', '--short', target], dir)
+  if (!(await gitOk(['merge-base', '--is-ancestor', head, target], dir))) {
+    return { ...plan, result: 'changed', notes: ['it has commits its branch does not have'] }
+  }
+  // Changes of its own in the files the update brings: git would refuse to write over them.
+  const local = linesOf(await git(['diff', '--name-only', 'HEAD'], dir)).filter((file) => file !== LOCK)
+  const incoming = new Set(linesOf(await git(['diff', '--name-only', head, target], dir)))
+  const clash = local.filter((file) => incoming.has(file))
+  if (clash.length > 0) {
+    return { ...plan, result: 'changed', notes: [`it has changes of its own in ${clash.join(', ')}`] }
+  }
+  return { ...plan, target }
+}
+
+// The checkout moved to a commit, forward or back, with its packages when their lists changed.
+async function moveCore(dir: string, to: string): Promise<void> {
+  const from = await git(['rev-parse', 'HEAD'], dir)
+  if (from === to) return
+  if ((await git(['status', '--porcelain', '--untracked-files=no', '--', LOCK], dir)) !== '') {
+    await git(['checkout', '--', LOCK], dir)
+  }
+  const ahead = await gitOk(['merge-base', '--is-ancestor', from, to], dir)
+  await git(ahead ? ['merge', '--ff-only', '--quiet', to] : ['reset', '--keep', '--quiet', to], dir)
+  const changed = linesOf(await git(['diff', '--name-only', from, to], dir))
+  if (changed.some((file) => /(^|\/)package(-lock)?\.json$/.test(file))) await installCorePackages(dir)
+}
+
+const isEnabled = (config: Config, name: string): boolean =>
+  !(Object.hasOwn(config.modules, name) && config.modules[name]?.enabled === false)
+
+// Settles the modules, and decides whether the core moves with them. It moves only when every module that works with
+// this core works with the new one too, as it is or in a version it moves to; a module the config disables holds
+// nothing back. Returns the core version the modules were settled for.
+function settleAll(config: Config, plans: Plan[], there: Map<string, Module>, core: CorePlan | null): string {
+  if (core !== null && core.target !== null) {
+    const trial = plans.map((plan) => ({ ...plan }))
+    const state = new Map(there)
+    settle(trial, state, core.latest)
+    const broken = [...state.values()]
+      .filter((m) => {
+        const was = there.get(m.name)
+        return isEnabled(config, m.name) && was !== undefined && ownProblems(was, there, CORE_VERSION).length === 0
+      })
+      .flatMap((m) => ownProblems(m, state, core.latest))
+    if (broken.length === 0) {
+      for (const [i, plan] of plans.entries()) Object.assign(plan, trial[i])
+      for (const [name, module] of state) there.set(name, module)
+      core.result = 'update'
+      return core.latest
+    }
+    core.result = 'held'
+    core.notes.push(...broken)
+  }
+  settle(plans, there, CORE_VERSION)
+  return CORE_VERSION
+}
+
+// ---- argus update
+
+type Outcome = UpdateReportAnswer['modules'][number]['result']
+
+// What a row of the table says of an outcome.
+function said(result: Outcome, now: string, to: string, dryRun: boolean): [string, Cell['format'], string] {
+  switch (result) {
+    case 'update':
+      return ['●', 'green', `${dryRun ? 'would update' : 'updated'} to ${to}`]
+    case 'pinned':
+      return ['○', 'gray', `pinned at ${now}`]
+    case 'changed':
+      return ['!', 'yellow', 'has local changes: not updated']
+    case 'missing':
+      return ['✗', 'red', 'not in the modules folder: argus install']
+    case 'held':
+      return ['!', 'yellow', `stays at ${now}`]
+    case 'current':
+      return ['○', 'gray', 'up to date']
+  }
+}
+
 export async function updateCommand(
   name: string | undefined,
-  opts: { configPath: string | undefined; dryRun: boolean },
+  opts: { configPath: string | undefined; dryRun: boolean; json: boolean },
 ): Promise<void> {
   const { config } = readConfig({ path: opts.configPath })
   const managed = Object.keys(config.modules)
@@ -638,36 +778,45 @@ export async function updateCommand(
   if (name !== undefined && !managed.includes(name)) {
     throw new CliError(`${name} was not installed with argus install, so argus update does not manage it`)
   }
-  if (managed.length === 0) {
-    print(paint('dim', '○ no module was installed with argus install: there is nothing to update'))
+  // With a module named, only it moves; the core and the other modules stay where they are and only constrain it.
+  const core = name === undefined ? await planCore(coreDir()) : null
+  if (managed.length === 0 && core === null) {
+    if (opts.json)
+      printJson({ dryRun: opts.dryRun, changed: false, core: null, modules: [] } satisfies UpdateReportAnswer)
+    else print(paint('dim', '○ no module was installed with argus install: there is nothing to update'))
     return
   }
   const there = await modulesThere(config)
-  const plans: Plan[] = []
-  // With a module named, only it moves; the others stay where they are and only constrain it.
-  for (const n of name === undefined ? managed : [name]) {
-    // oxlint-disable-next-line no-await-in-loop -- one repository after another
-    plans.push(await planFor(config, n, sourceOf(config, n) ?? '', there.get(n)?.version ?? '?'))
-  }
-  settle(plans, there)
+  // Each fetches from a repository of its own, so all at once.
+  const plans = await Promise.all(
+    (name === undefined ? managed : [name]).map((n) =>
+      planFor(config, n, sourceOf(config, n) ?? '', there.get(n)?.version ?? '?'),
+    ),
+  )
+  const settledFor = settleAll(config, plans, there, core)
 
+  const report: UpdateReportAnswer = { dryRun: opts.dryRun, changed: false, core: null, modules: [] }
   const rows: Cell[][] = []
   const notes: string[][] = []
+  if (core !== null) {
+    const { now, commit, latest, latestCommit, result, notes: why } = core
+    report.core = { now, commit, latest, latestCommit, result, notes: why }
+    const [icon, format, text] = said(result, `${now} ${commit}`, `${latest} ${latestCommit}`, opts.dryRun)
+    rows.push([
+      { text: icon, format },
+      { text: '(argus)', format: 'bold' },
+      { text: `${now} ${commit}` },
+      { text: `${latest} ${latestCommit}` },
+      { text: result === 'pinned' ? 'follows no branch: not updated' : text, format },
+    ])
+    notes.push(why)
+  }
   for (const plan of plans) {
-    const reasons = plan.result === 'update' || plan.result === 'current' ? heldBack(plan, there) : []
-    const to = plan.chosen?.candidate.label ?? plan.now
-    const [icon, format, text]: [string, Cell['format'], string] =
-      plan.result === 'update'
-        ? ['●', 'green', `${opts.dryRun ? 'would update' : 'updated'} to ${to}`]
-        : plan.result === 'pinned'
-          ? ['○', 'gray', `pinned at ${plan.now}`]
-          : plan.result === 'changed'
-            ? ['!', 'yellow', 'has local changes: not updated']
-            : plan.result === 'missing'
-              ? ['✗', 'red', 'not in the modules folder: argus install']
-              : reasons.length > 0
-                ? ['!', 'yellow', `stays at ${plan.now}`]
-                : ['○', 'gray', 'up to date']
+    const reasons = plan.result === 'update' || plan.result === 'current' ? heldBack(plan, there, settledFor) : []
+    const to = plan.chosen?.candidate.label ?? null
+    const result: Outcome = plan.result === 'current' && reasons.length > 0 ? 'held' : plan.result
+    report.modules.push({ name: plan.name, now: plan.now, latest: plan.latest, to, result, notes: reasons })
+    const [icon, format, text] = said(result, plan.now, to ?? plan.now, opts.dryRun)
     rows.push([
       { text: icon, format },
       { text: plan.name, format: 'bold' },
@@ -679,8 +828,15 @@ export async function updateCommand(
   }
 
   const changes = plans.filter((p) => p.chosen !== null)
-  if (!opts.dryRun) await apply(config, changes)
+  const moving = core?.result === 'update' ? core : null
+  report.changed = changes.length > 0 || moving !== null
+  if (!opts.dryRun) await apply(config, changes, moving, opts.configPath)
 
+  // As JSON the command only reports: whoever asked applies the change to the server.
+  if (opts.json) {
+    printJson(report)
+    return
+  }
   const [header = '', ...lines] = table(['', 'MODULE', 'NOW', 'LATEST', 'RESULT'], rows)
   print(header)
   for (const [i, line] of lines.entries()) {
@@ -688,17 +844,36 @@ export async function updateCommand(
     for (const reason of notes[i] ?? []) print(`   ${paint('yellow', `└ ${reason}`)}`)
   }
   print()
-  if (changes.length === 0 || opts.dryRun) {
-    if (opts.dryRun && changes.length > 0) print(paint('dim', 'nothing was changed: run argus update to do it'))
+  if (!report.changed || opts.dryRun) {
+    if (opts.dryRun && report.changed) print(paint('dim', 'nothing was changed: run argus update to do it'))
     return
   }
   await applyToServer(config, opts.configPath)
 }
 
-// Checks out each update, with its packages, then checks the updated modules against the contract; if one breaks it,
-// every one goes back to where it was.
-async function apply(config: Config, changes: Plan[]): Promise<void> {
+// The modules that keep the contract now, started in this process; null when they cannot be started at all.
+async function working(config: Config): Promise<Set<string> | null> {
+  try {
+    const { verdicts } = await checkModules(config, undefined)
+    return new Set(verdicts.filter((v) => v.errors.length === 0).map((v) => v.name))
+  } catch (err) {
+    if (err instanceof CliError) return null
+    throw err
+  }
+}
+
+// Moves the core, then checks out each update with its packages, then checks against the contract: the updated
+// modules, or with a new core every module that kept it before, started by the new core's own code. If one breaks it,
+// everything goes back to where it was.
+async function apply(
+  config: Config,
+  changes: Plan[],
+  core: CorePlan | null,
+  configPath: string | undefined,
+): Promise<void> {
+  const worked = core === null ? null : await working(config)
   const before = new Map<string, string>()
+  let coreWas: string | null = null
   const undo = async () => {
     for (const [dir, rev] of before) {
       // oxlint-disable-next-line no-await-in-loop -- one module after another, back as they were
@@ -706,8 +881,13 @@ async function apply(config: Config, changes: Plan[]): Promise<void> {
       // oxlint-disable-next-line no-await-in-loop -- its packages with it
       await preparePackages(dir)
     }
+    if (core !== null && coreWas !== null) await moveCore(core.dir, coreWas)
   }
   try {
+    if (core !== null && core.target !== null) {
+      coreWas = await git(['rev-parse', 'HEAD'], core.dir)
+      await moveCore(core.dir, core.target)
+    }
     for (const plan of changes) {
       // oxlint-disable-next-line no-await-in-loop -- one module after another
       before.set(plan.dir, await git(['rev-parse', 'HEAD'], plan.dir))
@@ -716,12 +896,25 @@ async function apply(config: Config, changes: Plan[]): Promise<void> {
       // oxlint-disable-next-line no-await-in-loop -- its packages with it
       await preparePackages(plan.dir)
     }
-    for (const plan of changes) {
-      // oxlint-disable-next-line no-await-in-loop -- each check starts the modules anew
-      const { errors } = await contractErrors(config, plan.name)
-      if (errors.length > 0) {
+    if (core === null) {
+      for (const plan of changes) {
+        // oxlint-disable-next-line no-await-in-loop -- each check starts the modules anew
+        const { errors } = await contractErrors(config, plan.name)
+        if (errors.length > 0) {
+          throw new CliError(
+            `${plan.name} ${plan.chosen?.module.version ?? ''} breaks the module contract (${errors.join('; ')}): nothing was updated`,
+          )
+        }
+      }
+    } else if (worked !== null) {
+      // This process still runs the code from before: the new core is asked in a process of its own.
+      const verdicts = await checkModulesAfresh(configPath)
+      const broken = verdicts
+        .filter((v) => worked.has(v.name) && v.errors.length > 0)
+        .map((v) => `${v.name}: ${v.errors.join('; ')}`)
+      if (broken.length > 0) {
         throw new CliError(
-          `${plan.name} ${plan.chosen?.module.version ?? ''} breaks the module contract (${errors.join('; ')}): nothing was updated`,
+          `argus ${core.latest} ${core.latestCommit} with these updates breaks the module contract (${broken.join('; ')}): nothing was updated`,
         )
       }
     }

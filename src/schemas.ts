@@ -99,6 +99,89 @@ export const SkillIndex = Type.Object({
   ),
 })
 
+// What argus update did or (dryRun) would do, as `argus update --json` prints it and GET /core/updates relays it.
+// `update`: it moves; `current`: nothing newer; `held`: something newer cannot be taken (notes say why); `pinned`: its
+// source names one version, or the core follows no branch; `changed`: it has changes of its own; `missing`: its folder
+// is gone.
+const Outcome = Type.Union([
+  Type.Literal('update'),
+  Type.Literal('current'),
+  Type.Literal('held'),
+  Type.Literal('pinned'),
+  Type.Literal('changed'),
+  Type.Literal('missing'),
+])
+
+export const UpdateReport = Type.Object({
+  dryRun: Type.Boolean(),
+  // Whether anything moves (dryRun) or moved.
+  changed: Type.Boolean(),
+  // The core's own checkout: its version and commit, and those of the head of the branch it follows. Null when the
+  // core is no git checkout, or a single module was asked for.
+  core: Type.Union([
+    Type.Null(),
+    Type.Object({
+      now: Type.String(),
+      commit: Type.String(),
+      latest: Type.String(),
+      latestCommit: Type.String(),
+      result: Outcome,
+      notes: Type.Array(Type.String()),
+    }),
+  ]),
+  // The modules installed with argus install. `to` is the version a module moves to, null when it stays.
+  modules: Type.Array(
+    Type.Object({
+      name: Type.String(),
+      now: Type.String(),
+      latest: Type.String(),
+      to: Type.Union([Type.String(), Type.Null()]),
+      result: Outcome,
+      notes: Type.Array(Type.String()),
+    }),
+  ),
+})
+
+export type UpdateReportAnswer = Static<typeof UpdateReport>
+
+// The last update this server ran on itself (POST /core/update), kept over the restart that ends it.
+export const LastUpdate = Type.Object({
+  at: Type.String(),
+  ok: Type.Boolean(),
+  // Why nothing was updated, when it was not ok.
+  error: Type.Union([Type.String(), Type.Null()]),
+  // What moved: the core (`core` true, named argus, with its commits) and modules, each from one version to another.
+  moved: Type.Array(Type.Object({ core: Type.Boolean(), name: Type.String(), from: Type.String(), to: Type.String() })),
+  // Whether the server restarted itself to run what moved.
+  restarted: Type.Boolean(),
+})
+
+export type LastUpdateAnswer = Static<typeof LastUpdate>
+
+// GET /core/updates: what the last check found, and what the server is doing about it.
+export const Updates = Type.Object({
+  // When the last check ended; null before the first one has.
+  checkedAt: Type.Union([Type.String(), Type.Null()]),
+  // A check is running: ask again in a few seconds for what it finds.
+  checking: Type.Boolean(),
+  // An update is running; the server restarts when it has moved something.
+  updating: Type.Boolean(),
+  // Whether POST /core/update would move anything.
+  available: Type.Boolean(),
+  core: UpdateReport.properties.core,
+  modules: UpdateReport.properties.modules,
+  // Why the last check failed (the repositories were not reached, say); what it found before stays.
+  error: Type.Union([Type.String(), Type.Null()]),
+  last: Type.Union([LastUpdate, Type.Null()]),
+})
+
+export type UpdatesAnswer = Static<typeof Updates>
+
+export const UpdatesQuery = Type.Object({ refresh: Type.Optional(Type.Boolean()) }, { additionalProperties: false })
+
+export const UpdateStarted = Type.Object({ started: Type.Literal(true) })
+export const Restarting = Type.Object({ restarting: Type.Literal(true) })
+
 export const ModuleParams = Type.Object(
   { module: Type.String({ minLength: 1, maxLength: 100 }) },
   { additionalProperties: false },

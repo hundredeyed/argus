@@ -67,3 +67,9 @@ export async function installPackages(dir: string, locked: boolean): Promise<voi
     : ['install', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock']
   await exec('npm', args, dir, `npm ${args[0] ?? ''} failed`)
 }
+
+// The packages of the core's own checkout, after it moved. In place, so a server running from the checkout keeps
+// every package it has not loaded yet: `npm ci` would empty node_modules first.
+export async function installCorePackages(dir: string): Promise<void> {
+  await exec('npm', ['install', '--no-audit', '--no-fund'], dir, 'npm install failed')
+}

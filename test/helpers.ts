@@ -24,6 +24,10 @@ const TMP = path.join(import.meta.dirname, '.tmp')
 // name their fake's socket in the module's settings.
 process.env.HC_SOCKET = path.join(TMP, 'no-herdr-core.sock')
 
+// No test moves the checkout it runs from: argus update, which also updates the core, is told there is no core to
+// update. So is every process a test spawns; a test of the core's update names a repository made for it.
+process.env.ARGUS_CORE_DIR = ''
+
 // The spec defaults, but listening on a free port, with a fresh empty modules folder and state folder under test/.tmp.
 export function testConfig(overrides: Partial<Config> = {}): Config {
   fs.mkdirSync(TMP, { recursive: true })
