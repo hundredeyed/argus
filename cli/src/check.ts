@@ -2,13 +2,16 @@
 // config in this process, as the server does but listening nowhere, so the routes they add are checked too, then
 // asks GET /core/skill/<module> what it found, and stops them. Errors break the contract and make the exit code 1;
 // warnings and tips do not.
+import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
+import path from 'node:path'
 
 import { readConfig } from '../../src/config.ts'
 import type { Config } from '../../src/config.ts'
 import { StartError, messageOf } from '../../src/errors.ts'
 import type { ModuleSkillAnswer, SkillIndexAnswer } from '../../src/schemas.ts'
 import { buildServer } from '../../src/server.ts'
+import { isObject } from './configfile.ts'
 import { CliError, paint, print, printJson, tilde } from './output.ts'
 
 // The sections MODULE.md must have; the argus-module-docs skill writes them, with the others when they apply.
@@ -108,6 +111,40 @@ export async function checkModules(
     await app.close()
   }
   return { verdicts, skipped }
+}
+
+// The longest a check in a process of its own may take: every module starts in it.
+const AFRESH_TIMEOUT_MS = 2 * 60 * 1000
+
+// checkModules in a process of its own, for every module: that process runs the code on disk now, which after an
+// update of the core this one does not. Each module's errors; refuses when the process cannot say.
+export async function checkModulesAfresh(configPath: string | undefined): Promise<Pick<Verdict, 'name' | 'errors'>[]> {
+  const args = [path.join(import.meta.dirname, 'main.ts'), 'check', '--json']
+  if (configPath !== undefined) args.push('--config', path.resolve(configPath))
+  // The exit code is 1 when a module breaks the contract; the JSON says which.
+  const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>((resolve) => {
+    execFile(
+      process.execPath,
+      args,
+      { timeout: AFRESH_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
+      (err, out, errOut) => {
+        resolve({ stdout: out, stderr: err !== null && errOut.trim() === '' ? err.message : errOut })
+      },
+    )
+  })
+  let answer: unknown
+  try {
+    answer = JSON.parse(stdout)
+  } catch {
+    const reason = stderr.trim().split('\n').at(-1) ?? ''
+    throw new CliError(`the updated argus cannot check the modules (${reason.replace(/^argus: /, '')})`)
+  }
+  const modules: unknown[] = isObject(answer) && Array.isArray(answer.modules) ? answer.modules : []
+  return modules.flatMap((m) =>
+    isObject(m) && typeof m.name === 'string' && Array.isArray(m.errors)
+      ? [{ name: m.name, errors: m.errors.filter((e): e is string => typeof e === 'string') }]
+      : [],
+  )
 }
 
 export async function checkCommand(

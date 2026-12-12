@@ -23,8 +23,21 @@ import type { Warn } from './manifest.ts'
 import { requestLog } from './requests.ts'
 import { CORE_VERSION, resolveModules, resolveOptions } from './resolve.ts'
 import type { Endpoint, ModuleRecord } from './resolve.ts'
-import { Health, ModuleParams, ModuleSkill, Requests, SkillIndex, Status } from './schemas.ts'
+import {
+  Health,
+  ModuleParams,
+  ModuleSkill,
+  Requests,
+  Restarting,
+  SkillIndex,
+  Status,
+  Updates,
+  UpdatesQuery,
+  UpdateStarted,
+} from './schemas.ts'
 import { connectStores } from './stores.ts'
+import { updater } from './updates.ts'
+import type { Self } from './updates.ts'
 
 const PLUGIN_TIMEOUT_MARGIN_MS = 1000
 // What GET /core/skill says the server is.
@@ -40,7 +53,12 @@ export interface BuildOptions {
   config: Config
   token: string
   logger?: FastifyServerOptions['logger']
+  // What the process may do to itself, for the routes that update and restart the server. `serve` gives it; a server
+  // that is only built (argus check, a test) has none, and those routes answer 501.
+  self?: Self
 }
+
+const NO_SELF = 'this server cannot update or restart itself: it was not started with argus or node src/main.ts'
 
 // The loader logs every module's state as it is settled, so a caller with a logger gets those lines too.
 export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> {
@@ -254,6 +272,62 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         },
       },
       async () => ({ entries: requests.entries() }),
+    )
+
+    // The server updating and restarting itself. Not for AI agents: none of the three has schema.agent.
+    const { self } = opts
+    const updates = self === undefined ? undefined : updater(self, config.stateDir, app.log)
+
+    typed.get(
+      '/core/updates',
+      {
+        schema: {
+          description:
+            'Whether a newer argus (the core, by the branch its checkout follows) or newer versions of the installed modules can be taken, as the last check found: per module where it is, the newest there is, what it would move to and why not further. Answers at once; a check older than a minute, or refresh=true, starts a new one in the background (checking: true, ask again in a few seconds). Also whether an update runs, and how the last one ended.',
+          querystring: UpdatesQuery,
+          response: { 200: Updates },
+        },
+      },
+      async (request, reply) => {
+        if (updates === undefined) return refuse(reply, 501, 'ARGUS_UNSUPPORTED', NO_SELF)
+        return updates.state(request.query.refresh === true)
+      },
+    )
+
+    typed.post(
+      '/core/update',
+      {
+        schema: {
+          description:
+            'Updates the server as argus update does: the core and every installed module move to the newest versions that break no module, checked against the module contract, or nothing moves. Answers 202 at once; GET /core/updates says updating: true meanwhile. When something moved the server restarts itself (the connection drops for a moment), and `last` in GET /core/updates then says what moved, or why nothing did. 409 while an update runs.',
+          response: { 202: UpdateStarted },
+        },
+      },
+      async (_request, reply) => {
+        if (updates === undefined) return refuse(reply, 501, 'ARGUS_UNSUPPORTED', NO_SELF)
+        if (!updates.start()) return refuse(reply, 409, 'ARGUS_UPDATE_RUNNING', 'an update is running already')
+        return reply.code(202).send({ started: true as const })
+      },
+    )
+
+    typed.post(
+      '/core/restart',
+      {
+        schema: {
+          description:
+            'Restarts the server in place: it stops as on a signal and starts again in the same process, with the code and the config as they are on disk now, as argus restart does for a background server. Answers 202, then restarts; ask GET /healthz until it answers again. 409 while an update runs, which restarts the server itself.',
+          response: { 202: Restarting },
+        },
+      },
+      async (_request, reply) => {
+        if (self === undefined || updates === undefined) return refuse(reply, 501, 'ARGUS_UNSUPPORTED', NO_SELF)
+        if (updates.busy()) return refuse(reply, 409, 'ARGUS_UPDATE_RUNNING', 'an update is running: it restarts')
+        // Once the answer is out: the restart closes every connection.
+        reply.raw.once('finish', () => {
+          self.restart()
+        })
+        return reply.code(202).send({ restarting: true as const })
+      },
     )
 
     await connectStores(app, config)

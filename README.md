@@ -170,6 +170,37 @@ Four routes of the core describe what runs and what it was asked. All need the t
 
 `argus skill [<module>]` prints the first three as Markdown.
 
+## Updating and restarting the server from a client
+
+Three more routes of the core let a client (Nuit, `curl`) update a server and restart it without a shell on its machine. All need the token, and none is open to AI agents.
+
+- `GET /core/updates`: whether something newer can be taken, as the last check found: `available`, and per part where it is and what it would move to. The check is `argus update --dry-run`, run beside the server; the answer comes at once, and an ask finding the last check older than a minute (or `?refresh=true`) starts a new one in the background: `checking` is then `true`, and asking again a few seconds later gives what it found. Nothing checks on a timer, so a server nobody watches asks no repository. A client that wants to show "an update is available" asks every few minutes.
+
+  ```json
+  {
+    "checkedAt": "2026-12-12T10:15:04.512Z",
+    "checking": false,
+    "updating": false,
+    "available": true,
+    "core": { "now": "0.2.3", "commit": "9149c45", "latest": "0.2.4", "latestCommit": "1f0c2ab", "result": "update", "notes": [] },
+    "modules": [
+      { "name": "terminals", "now": "0.2.15", "latest": "0.2.18", "to": "0.2.18", "result": "update", "notes": [] },
+      { "name": "files", "now": "0.1.4", "latest": "0.1.4", "to": null, "result": "current", "notes": [] }
+    ],
+    "error": null,
+    "last": null
+  }
+  ```
+
+  `result` is `update` (it would move, to `to`), `current`, `held` (something newer cannot be taken; `notes` say why, in `argus update`'s words), `pinned`, `changed` (changes of its own in its folder) or `missing`. `core` is `null` when the core is no git checkout. `error` is why the last check failed (the repositories were not reached, say); what was found before stays. `last` is how the last update asked for here ended: `{ "at", "ok", "error", "moved": [{ "core", "name", "from", "to" }], "restarted" }`; it is kept in `stateDir` (`update.json`), so it is there after the restart.
+
+- `POST /core/update`: does what `argus update` does (the core and every installed module, to the newest versions that break no module, checked against the contract, or nothing moves), and answers `202 {"started":true}` at once. `GET /core/updates` says `updating: true` meanwhile. When something moved, the server restarts itself: the connection drops for a moment, and the server that answers next has `updating: false` and `last` saying what moved. When nothing moved, or the update was refused, there is no restart and `last` says so (`ok: false` with the reason in `error`). A second ask while one runs is answered 409 (`ARGUS_UPDATE_RUNNING`).
+- `POST /core/restart`: restarts the server with the code and the config as they are on disk, as `argus restart` does for a background server; `202 {"restarting":true}`, then `GET /healthz` answers again once it is up.
+
+Send these two without a body (a `Content-Type: application/json` with an empty body is refused by Fastify).
+
+The restart is in place: the server stops as on a signal (`onClose` hooks run), then its process becomes a new one of the same command line, so the process id stays and whatever started it keeps it, be it `argus start`, systemd or a terminal; nothing has to be told. The log goes on where it was. A config with `listen.port` 0 gets another port by it. A server that is not started with `argus` or `node src/main.ts` (one only built in a test or by `argus check`) answers these routes 501 (`ARGUS_UNSUPPORTED`), and so does one on a system without `execve` (Windows).
+
 ## The modules
 
 Two modules come with the server, in `modules/`; more live in repositories of their own and are installed with `argus install` (see "The argus command"). Each is described in full by its `MODULE.md` and by `argus skill <module>`.
@@ -295,13 +326,18 @@ argus install                                      # every module the config rec
 Nothing is installed or updated that would break what is there. A version is taken only when this core is one its `argus.core` takes in, the modules it needs are there in versions it takes, and every module already there that needs it takes its version; then it must pass `argus check`, or the version there before stays. `install` takes the newest version that fits and names the newer ones it passed over, with why; when none fits it changes nothing, and a missing module it needs is named with the command that installs it. `argus update` does the same for every installed module, moving two together when they only work in their new versions together; a module that cannot move stays, with the reasons under it. `--dry-run` only says:
 
 ```
-   MODULE     NOW    LATEST  RESULT
-○  files      0.1.0  0.1.0   up to date
-●  terminals  0.2.0  0.3.0   would update to 0.2.1
+   MODULE     NOW            LATEST         RESULT
+●  (argus)    0.2.3 9149c45  0.2.4 1f0c2ab  would update to 0.2.4 1f0c2ab
+○  files      0.1.0          0.1.0          up to date
+●  terminals  0.2.0          0.3.0          would update to 0.2.1
    └ files needs terminals ^0.2.0: 0.3.0 would break it
 ```
 
-`argus update <module>` moves that one only. A module installed from a branch follows it; one with changes of its own in its folder is left (`has local changes`). `argus remove <module>` deletes an installed module and its config entry, and refuses while another module needs it. `argus modules` shows each module's source in a `SOURCE` column (`source` in `--json`). All three take a restart, as `enable` does. A module runs in the server with the server's rights: install only what you trust. A module's own packages (its `dependencies`) are installed into its own `node_modules` with `npm`, from its lock file when it has one; what the core provides, it finds in the core's.
+`argus update` updates argus itself too, the first row: the core's own checkout (the server and this command line) moves along the branch it follows, when that branch is ahead of it; its version and its commit are both shown, since a commit may change argus and leave the version. The core moves only when every module that works with this core works with the new one, as it is or in a version it moves to at the same time (a module the config disables holds nothing back); otherwise it `stays at` its version, with the modules that hold it under it. After the move its packages are installed (`npm install`, when the lists of packages changed) and every module that kept the contract before is checked again, by the new core's own code: if one breaks it, the core and the modules go back to where they were. A checkout that follows no branch (`follows no branch`), has commits its branch lacks, or has changes of its own in files the update brings (`has local changes`) is left alone; the lock file is npm's and is put back before the move. A checkout that is ahead of its branch, as where argus is developed, is up to date.
+
+`argus update --json` prints what it did (with `--dry-run`: would do) as `{ "dryRun", "changed", "core", "modules" }`, the parts as in `GET /core/updates` above, and leaves the restart to whoever asked.
+
+`argus update <module>` moves that one only, and not the core. A module installed from a branch follows it; one with changes of its own in its folder is left (`has local changes`). `argus remove <module>` deletes an installed module and its config entry, and refuses while another module needs it. `argus modules` shows each module's source in a `SOURCE` column (`source` in `--json`). All three take a restart, as `enable` does. A module runs in the server with the server's rights: install only what you trust. A module's own packages (its `dependencies`) are installed into its own `node_modules` with `npm`, from its lock file when it has one; what the core provides, it finds in the core's.
 
 `argus check [<module>]` tests modules against [the contract](docs/module-contract.md) without a server: it starts the modules of the config in its own process, listening nowhere, and lists for each its errors (it breaks the contract: exit code 1), warnings (no `MODULE.md`, sections it lacks) and tips (no settings schema, schemas without `examples`). A module that needs a store or module the config does not give is reported as not started, which is not an error. A module the config disables is left out, named in one line at the end; `argus check <module>` checks its manifest only.
 
@@ -510,6 +546,7 @@ A disabled module is listed as `disabled` and its paths answer 503 with the code
 - Staying out of another module's Postgres schema and Redis keys is a convention.
 - Type errors do not stop a start; they show in the editor and in `npm run check`.
 - Adding, removing or changing a module takes a restart.
+- An update of the core follows a branch, not version tags: every commit on the branch a server's checkout follows is an update to it.
 - One operator, one token, no accounts. Linux only.
 
 ## Working on the code
