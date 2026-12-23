@@ -85,6 +85,8 @@ The smallest manifest:
 - It MAY call any route of the server from inside it with `app.argus.inject(options)` (core 0.2.2 and later):
   Fastify's `inject`, with the access token put on the request by the core, which the module never sees. The call
   is the operator's: a module that serves other callers (AI agents) uses it only for what it decided they may reach.
+  A call made while the modules start waits until all of them have started or failed (core 0.2.5 and later), so a
+  module MUST NOT await one in its start function: it would wait for itself until `moduleTimeoutMs`.
 
 ## 4. Settings
 

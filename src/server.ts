@@ -99,6 +99,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   })
 
   let records: ModuleRecord[] = []
+  // Settled when every module has started or failed, or the start was refused: app.argus.inject waits for it.
+  const modulesStarted = Promise.withResolvers<undefined>()
+  // A refused start with no call waiting must not be an unhandled rejection; a waiting call gets the error itself.
+  modulesStarted.promise.catch(() => undefined)
   try {
     await app.register(websocket, { options: { handleProtocols: selectProtocol }, preClose: closeWebSockets })
 
@@ -131,9 +135,14 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     // app.argus.inject: a route of this server called from inside it, as the operator. The core puts the token on the
     // request; a module never sees it. A module is trusted code in this process already; this spares it reading the
     // token file, and keeps the token in one place.
+    // A call made while the modules start waits until they all have: Fastify's inject starts a server that has not
+    // started, after which nothing can be registered, and the next module's register would refuse the whole start.
+    // So a module must not await such a call in its start function: the call would wait for the module itself.
     app.decorate('argus', {
-      inject: (options: InjectOptions) =>
-        app.inject({ ...options, headers: { ...options.headers, authorization: `Bearer ${token}` } }),
+      inject: async (options: InjectOptions) => {
+        await modulesStarted.promise
+        return app.inject({ ...options, headers: { ...options.headers, authorization: `Bearer ${token}` } })
+      },
     })
 
     // Errors are answered by Fastify in its own shape; this only keeps the detail of a server fault out of the answer.
@@ -352,9 +361,12 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       settings: (name) => (Object.hasOwn(config.modules, name) ? config.modules[name]?.settings : undefined) ?? {},
     })
 
+    modulesStarted.resolve(undefined)
+
     await app.ready()
     return await app
   } catch (err) {
+    modulesStarted.reject(new Error('the server did not start'))
     // Nothing is left open when the start fails.
     await app.close().catch((closeErr: unknown) => {
       app.log.error({ err: closeErr }, 'closing after a failed start failed')

@@ -57,7 +57,7 @@ test('starts with no stores and an empty modules folder', async () => {
   try {
     const r = await app.inject({ url: '/core/status', headers: auth })
     assert.equal(r.statusCode, 200)
-    assert.deepEqual(r.json(), { version: '0.2.4', stores: { postgres: false, redis: false }, modules: [] })
+    assert.deepEqual(r.json(), { version: '0.2.5', stores: { postgres: false, redis: false }, modules: [] })
   } finally {
     await app.close()
   }
@@ -86,6 +86,39 @@ test('app.argus.inject calls a route from inside the server, with the token the 
     assert.deepEqual(inside.json(), { status: 200, body: { auth: true } })
     const plain = await app.inject({ method: 'GET', url: '/api/caller/plain', headers: auth })
     assert.equal(plain.body, '401', 'a plain inject carries no token')
+  } finally {
+    await app.close()
+  }
+})
+
+test('a module that calls app.argus.inject while the server starts does not stop the modules after it', async () => {
+  // Fastify's inject starts the server when it has not started, and nothing can be registered after that: the call
+  // waits for the modules instead.
+  const modulesDir = await makeModules({
+    early: {
+      code: `export default async (app) => {
+        let answer = 'none yet'
+        app.argus.inject({ method: 'GET', url: '/api/late/' }).then((r) => { answer = r.statusCode }, (err) => { answer = String(err) })
+        app.get('/', { schema: { description: 'a test route' } }, async () => ({ answer }))
+      }`,
+    },
+    late: {
+      code: `export default async (app) => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        app.get('/', { schema: { description: 'a test route' } }, async () => 'late')
+      }`,
+    },
+  })
+  const app = await buildServer({ config: testConfig({ modulesDir }), token: TOKEN })
+  try {
+    const late = await app.inject({ method: 'GET', url: '/api/late/', headers: auth })
+    assert.equal(late.statusCode, 200, 'the module after it runs')
+    const early = await app.inject({ method: 'GET', url: '/api/early/', headers: auth })
+    assert.deepEqual(
+      early.json(),
+      { answer: 200 },
+      'the call made during the start was answered once the modules had started',
+    )
   } finally {
     await app.close()
   }
