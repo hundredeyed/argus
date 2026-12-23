@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Argus is two things: **the Argus server** (this repository's core, `src/`, plus its modules) and **argus**, its command line (`cli/`). Keep the two apart in names and text: "the server" is the Argus server, `argus` is the CLI. The Argus server is a Node.js server whose features all come from module folders under `modules/`. The core (`src/`) is a Fastify 5 server, a module loader, optional Postgres and Redis, and one access token. The core keeps two modules of its own, the examples `hello` and `notes`; the others live in repositories of their own (`hundredeyed/argus-<module>`: terminals, files, journal, workspaces) and are cloned into `modules/` with `argus install`. Planned ones (kanban, dispatcher) will be repositories too; the core must stay free of feature code.
 
-The design, with the reasons behind it, is `docs/superpowers/specs/2026-11-22-argusjs-core-design.md`. What a module must be is `docs/module-contract.md`, the one normative description of the module contract; the spec's section 6 is its history. The spec's sections 11 to 13 list what was changed during the build, after the review against the Fastify skill, and in the simplifications; they override earlier sections where they differ. The spec and `docs/superpowers/plans/` keep the old name ArgusJS: they are history. `README.md` is the operator and module-author manual and is kept true to the code.
+The design, with the reasons behind it, is `docs/superpowers/specs/2026-11-22-argusjs-core-design.md`. What a module must be is `docs/module-contract.md`, the one normative description of the module contract; the spec's section 6 is its history. The spec's sections 11 to 13 list what was changed during the build, after the review against the Fastify skill, and in the simplifications; they override earlier sections where they differ. The spec and `docs/superpowers/plans/` keep the old name ArgusJS: they are history. `README.md` introduces the project. Keep the operator and module author manual in `docs/manual.md` in sync with the code.
 
 ## Commands
 
@@ -71,7 +71,7 @@ Working with the checks:
 - `src/loader.ts` keeps a few casts where untyped module code enters, each with its reason. They are the boundary; do not copy the pattern elsewhere.
 - `oxlint --fix` deletes empty imports. The three `import type {}` lines in `src/module.ts` load type additions and must stay; a disable comment protects them.
 - knip fails on a file, an export or a dependency nothing uses: remove it, or record why it stays in `knip.jsonc`.
-- Oxfmt leaves code inside Markdown fences alone, so the README's samples of real output stay as the server prints them.
+- Oxfmt leaves code inside Markdown fences alone, so the manual's samples of real output stay as the server prints them.
 
 ## Architecture
 
@@ -162,7 +162,7 @@ A broken module must never stop the server or another module. This rests on Fast
 - A module that is not running answers 503 on its whole prefix, with Fastify's router doing the matching. Its own routes are closed by an `onRequest` hook on its scope, added before its code runs. The paths that match none of its routes are closed by a not-found handler on the prefix: the loader registers one for a module that never got a scope (disabled, or failed before it was imported) and sets one on the scope of a module that failed while starting.
 - Each module's state is logged exactly once, by the loader.
 
-Not contained, by decision: a module's `onSend` hook that throws (it replaces the answers on that module's routes, the 401 included, with Fastify's error answer carrying the hook's message; the README lists it under known limits), and a module route with an invalid JSON schema. Fastify compiles schemas at `ready()`, outside the module's scope, and wrapping the schema compiler would switch off Fastify's header-schema handling for every module. The start is refused with Fastify's error, which names the route.
+Not contained, by decision: a module's `onSend` hook that throws (it replaces the answers on that module's routes, the 401 included, with Fastify's error answer carrying the hook's message; the manual lists it under known limits), and a module route with an invalid JSON schema. Fastify compiles schemas at `ready()`, outside the module's scope, and wrapping the schema compiler would switch off Fastify's header-schema handling for every module. The start is refused with Fastify's error, which names the route.
 
 ### Access and secrets
 
@@ -178,7 +178,7 @@ Not contained, by decision: a module's `onSend` hook that throws (it replaces th
 
 ### Stopping
 
-`close-with-grace` does it (`src/serve.ts`): SIGINT, SIGTERM, an uncaught exception or an unhandled rejection stops the server through `app.close()`; a second signal or error, or a stop longer than `shutdownTimeoutMs`, ends the process at once with exit code 1. Every other signal the package would handle is in its `skip` list and keeps Node's default action. SIGHUP is there on purpose: handling it left the process stuck writing its log to a dead terminal. The package's own log lines are switched off; the `onSecondSignal`, `onSecondError` and `onTimeout` callbacks log the same events with fields. It is installed once the server is built, so a signal during the start ends the process as signals do. An earlier hand-written version also ignored a repeated signal within 1 s (Ctrl-C under `npm start` arrives twice); that rule is gone, and the README says to run `node src/main.ts` directly.
+`close-with-grace` does it (`src/serve.ts`): SIGINT, SIGTERM, an uncaught exception or an unhandled rejection stops the server through `app.close()`; a second signal or error, or a stop longer than `shutdownTimeoutMs`, ends the process at once with exit code 1. Every other signal the package would handle is in its `skip` list and keeps Node's default action. SIGHUP is there on purpose: handling it left the process stuck writing its log to a dead terminal. The package's own log lines are switched off; the `onSecondSignal`, `onSecondError` and `onTimeout` callbacks log the same events with fields. It is installed once the server is built, so a signal during the start ends the process as signals do. An earlier hand-written version also ignored a repeated signal within 1 s (Ctrl-C under `npm start` arrives twice); that rule is gone, and the manual says to run `node src/main.ts` directly.
 
 ## Tests
 

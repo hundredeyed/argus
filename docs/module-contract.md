@@ -1,7 +1,7 @@
 # The Argus module contract
 
-This is what a module must be and do, for the Argus server 0.2.0 and later. It is the one place these rules are written;
-the README's "Writing a module" shows them at work, and `argus check` tests a module against them.
+This document defines the module requirements for Argus server 0.2.0 and later.
+[Writing a module](manual.md#writing-a-module) walks through an example. Run `argus check` to test a module against the contract.
 
 **MUST** is a rule the core enforces, or one whose breach is a bug. **SHOULD** is the expected way, with room for a
 stated reason. What the core does on a breach is in [What the core checks](#what-the-core-checks).
