@@ -5,22 +5,12 @@
 // is refused, 2 for a wrong command line.
 import { parseArgs } from 'node:util'
 
-import { prepareDefaults, readConfig } from '../../src/config.ts'
 import { StartError, messageOf } from '../../src/errors.ts'
-import { serve } from '../../src/serve.ts'
-import { readOrCreateToken } from '../../src/token.ts'
 import pkg from '../package.json' with { type: 'json' }
-import { checkCommand } from './check.ts'
-import { restartCommand, startCommand, stopCommand } from './daemon.ts'
-import { installCommand, removeCommand, updateCommand } from './install.ts'
-import { logsCommand } from './logs.ts'
-import { modulesCommand } from './modules.ts'
 import { CliError, paint, paintErr, print } from './output.ts'
-import { settingsCommand } from './settings.ts'
-import { skillCommand } from './skills.ts'
-import { statusCommand } from './status.ts'
-import { toggleCommand } from './toggle.ts'
-import { versionCommand } from './version.ts'
+
+// Only what every command needs is imported here. A command imports its own code when it runs (run() below): the
+// server's packages (Fastify, the store clients) take longer to load than most commands take to do their work.
 
 // The commands: name, a short line for `argus` alone, a longer one for --help.
 const COMMAND_HELP = [
@@ -222,42 +212,74 @@ function parse(argv: string[]): Args {
 
 async function run({ command, module, value, configPath, json, follow, lines, dryRun }: Args): Promise<void> {
   switch (command) {
-    case 'install':
+    case 'install': {
+      const { installCommand } = await import('./install.ts')
       return installCommand(module, { configPath })
-    case 'update':
+    }
+    case 'update': {
+      const { updateCommand } = await import('./install.ts')
       return updateCommand(module, { configPath, dryRun, json })
-    case 'remove':
+    }
+    case 'remove': {
+      const { removeCommand } = await import('./install.ts')
       // parse() makes sure remove has its module.
       return removeCommand(module ?? '', { configPath })
-    case 'version':
+    }
+    case 'version': {
+      const { versionCommand } = await import('./version.ts')
       return versionCommand({ configPath, json })
-    case 'check':
+    }
+    case 'check': {
+      const { checkCommand } = await import('./check.ts')
       return checkCommand(module, { configPath, json })
-    case 'skill':
+    }
+    case 'skill': {
+      const { skillCommand } = await import('./skills.ts')
       return skillCommand(module, { configPath, json })
-    case 'settings':
+    }
+    case 'settings': {
+      const { settingsCommand } = await import('./settings.ts')
       settingsCommand(module, value, { configPath })
       return
-    case 'start':
+    }
+    case 'start': {
+      const { startCommand } = await import('./daemon.ts')
       return startCommand({ configPath })
-    case 'stop':
+    }
+    case 'stop': {
+      const { stopCommand } = await import('./daemon.ts')
       return stopCommand({ configPath })
-    case 'restart':
+    }
+    case 'restart': {
+      const { restartCommand } = await import('./daemon.ts')
       return restartCommand({ configPath })
-    case 'logs':
+    }
+    case 'logs': {
+      const { logsCommand } = await import('./logs.ts')
       return logsCommand({ configPath, json, follow, lines })
-    case 'serve':
+    }
+    case 'serve': {
+      const { serve } = await import('../../src/serve.ts')
       // Returns once the server listens; the process then lives until a signal or an error stops the server.
       return serve({ path: configPath })
-    case 'status':
+    }
+    case 'status': {
+      const { statusCommand } = await import('./status.ts')
       return statusCommand({ configPath, json })
-    case 'modules':
+    }
+    case 'modules': {
+      const { modulesCommand } = await import('./modules.ts')
       return modulesCommand({ configPath, json })
+    }
     case 'enable':
-    case 'disable':
+    case 'disable': {
+      const { toggleCommand } = await import('./toggle.ts')
       // parse() makes sure enable and disable have their module.
       return toggleCommand(module ?? '', command === 'enable', { configPath })
+    }
     case 'token': {
+      const { readConfig } = await import('../../src/config.ts')
+      const { readOrCreateToken } = await import('../../src/token.ts')
       const { config } = readConfig({ path: configPath })
       print(readOrCreateToken(config.stateDir).token)
       return
@@ -266,7 +288,8 @@ async function run({ command, module, value, configPath, json, follow, lines, dr
 }
 
 // Every command works on the default config, so the first one makes it, as the server's first start would.
-function ensureConfig(configPath: string | undefined): void {
+async function ensureConfig(configPath: string | undefined): Promise<void> {
+  const { prepareDefaults } = await import('../../src/config.ts')
   const made = prepareDefaults({ path: configPath })
   if (made?.created === true) {
     process.stderr.write(`${paintErr('dim', `argus: created config file ${made.file} from the example`)}\n`)
@@ -275,7 +298,7 @@ function ensureConfig(configPath: string | undefined): void {
 
 try {
   const args = parse(process.argv.slice(2))
-  ensureConfig(args.configPath)
+  await ensureConfig(args.configPath)
   await run(args)
 } catch (err) {
   // A refusal is one line; anything else is a fault, printed with its stack.

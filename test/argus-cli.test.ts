@@ -560,6 +560,57 @@ test('a pid file that names no argus server is ignored and removed', async () =>
   assert.ok(isAlive(process.pid))
 })
 
+test('logs prints the last complete lines, none for -n 0, whatever their length', async () => {
+  const dir = freshDir()
+  writeConfig(dir, { stateDir: 'state', listen: { port: 0 } })
+  fs.mkdirSync(path.join(dir, 'state'))
+  const file = path.join(dir, 'state', 'server.log')
+  // More than one read of the file's end holds, characters of several bytes across every boundary, an empty line.
+  const lines = Array.from({ length: 3000 }, (_, i) => `${String(i)} ${'я€😀'.repeat(i % 50)}`)
+  lines.push('ж'.repeat(200_000), '', 'the last')
+  fs.writeFileSync(file, `${lines.join('\n')}\na line still being wr`)
+  const shown = async (n: number) => {
+    const r = await argus(['logs', '-n', String(n)], dir)
+    assert.equal(r.code, 0, r.stderr)
+    return r.stdout
+  }
+  assert.equal(await shown(0), '')
+  assert.equal(await shown(1), 'the last\n')
+  assert.equal(await shown(4), `${lines.slice(-4).join('\n')}\n`)
+  assert.equal(await shown(2000), `${lines.slice(-2000).join('\n')}\n`)
+  assert.equal(await shown(100_000), `${lines.join('\n')}\n`, 'more than there are: every one')
+  fs.writeFileSync(file, 'no line yet')
+  assert.equal(await shown(40), '')
+})
+
+test('logs -f prints what is added, a character written in two parts whole, and goes on in a new log', async () => {
+  const dir = freshDir()
+  writeConfig(dir, { stateDir: 'state', listen: { port: 0 } })
+  fs.mkdirSync(path.join(dir, 'state'))
+  const file = path.join(dir, 'state', 'server.log')
+  fs.writeFileSync(file, 'old\npart')
+  const r = spawnArgus(['logs', '-f', '-n', '1'], dir)
+  const until = async (text: string) => {
+    const deadline = Date.now() + 8000
+    while (r.out.stdout !== text) {
+      assert.ok(Date.now() < deadline, `printed ${JSON.stringify(r.out.stdout)}, not ${JSON.stringify(text)}`)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+  }
+  await until('old\n')
+  const euro = Buffer.from('€')
+  fs.appendFileSync(file, Buffer.concat([Buffer.from('ial '), euro.subarray(0, 1)]))
+  // Longer than one poll, so the two parts of the character are read apart.
+  await new Promise((resolve) => setTimeout(resolve, 600))
+  fs.appendFileSync(file, Buffer.concat([euro.subarray(1), Buffer.from('\n')]))
+  await until('old\npartial €\n')
+  fs.renameSync(file, `${file}.1`)
+  fs.writeFileSync(file, 'new\n')
+  await until('old\npartial €\nnew\n')
+  r.child.kill('SIGKILL')
+  await r.done
+})
+
 test('logs without a background server says where logs are', async () => {
   const dir = freshDir()
   writeConfig(dir, { stateDir: 'state' })

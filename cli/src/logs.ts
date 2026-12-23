@@ -1,13 +1,19 @@
 // `argus logs`: the log of the server `argus start` runs, <stateDir>/server.log. In a terminal each JSON line is shown
 // as time, level, message and fields; piped, or with --json, the lines are passed through as the server wrote them.
 import fs from 'node:fs'
+import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { readConfig } from '../../src/config.ts'
-import { logFile } from './daemon.ts'
 import { CliError, paint, print } from './output.ts'
 
+// Here rather than in daemon.ts, which loads all that a start needs.
+export const logFile = (stateDir: string): string => path.join(stateDir, 'server.log')
+
 const FOLLOW_POLL_MS = 250
+// How much of the log's end is read at a time while looking for the last lines.
+const TAIL_BYTES = 64 * 1024
+const NEWLINE = 0x0a
 
 // Pino's levels.
 const LEVELS = new Map<number, { name: string; format: Parameters<typeof paint>[0] }>([
@@ -48,26 +54,74 @@ export async function logsCommand(opts: {
   const { config } = readConfig({ path: opts.configPath })
   const file = logFile(config.stateDir)
   const show = opts.json || !process.stdout.isTTY ? (line: string) => line : pretty
-  let text: string
-  let ino: number
+  let tail: Tail
   try {
-    ino = fs.statSync(file).ino
-    text = fs.readFileSync(file, 'utf8')
+    tail = lastLines(file, opts.lines)
   } catch {
     throw new CliError(`no log in ${config.stateDir}: argus start writes one; argus serve logs to its terminal`)
   }
-  const lines = text.split('\n')
-  const partial = lines.pop() ?? '' // a line still being written
-  for (const line of lines.slice(-opts.lines)) print(show(line))
-  if (opts.follow) await follow(file, Buffer.byteLength(text) - Buffer.byteLength(partial), ino, show)
+  for (const line of tail.lines) print(show(line))
+  if (opts.follow) await follow(file, tail.end, tail.ino, show)
 }
+
+interface Tail {
+  lines: string[]
+  end: number // where the last complete line ends: a line still being written starts there
+  ino: number
+}
+
+// The last `count` complete lines of the file. Read from its end, only as far back as they go: a server that runs for
+// weeks has a log of many megabytes.
+function lastLines(file: string, count: number): Tail {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const { ino, size } = fs.fstatSync(fd)
+    const chunks: Buffer[] = []
+    let from = size // where what has been read starts
+    let start: number | undefined // where the first line wanted starts
+    let end = 0
+    let newlines = 0
+    while (from > 0 && start === undefined) {
+      const chunk = readAt(fd, Math.max(0, from - TAIL_BYTES), from)
+      from -= chunk.length
+      chunks.push(chunk)
+      for (let at = chunk.length - 1; at >= 0; at -= 1) {
+        at = chunk.lastIndexOf(NEWLINE, at)
+        if (at === -1) break
+        newlines += 1
+        if (newlines === 1) end = from + at + 1
+        // The newline before the lines wanted; each of them ends with one of its own.
+        if (newlines > count) {
+          start = from + at + 1
+          break
+        }
+      }
+    }
+    const text = Buffer.concat(chunks.toReversed())
+      .subarray((start ?? 0) - from, end - from)
+      .toString('utf8')
+    return { lines: linesOf(text), end, ino }
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+// The bytes of an open file from one offset to another.
+function readAt(fd: number, from: number, to: number): Buffer {
+  const buffer = Buffer.alloc(to - from)
+  fs.readSync(fd, buffer, 0, buffer.length, from)
+  return buffer
+}
+
+// The lines of a text that is empty or ends with a newline.
+const linesOf = (text: string): string[] => text.split('\n').slice(0, -1)
 
 // Prints the lines added to the log until the process is stopped. A restart puts a new file in its place: then the
 // new one is read from its start.
 async function follow(file: string, from: number, fromIno: number, show: (line: string) => string): Promise<void> {
   let offset = from
   let ino = fromIno
-  let partial = ''
+  let partial: Buffer = Buffer.alloc(0) // the bytes of a line still being written: a character may be cut in two
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- a poll: each turn waits for the one before
     await delay(FOLLOW_POLL_MS)
@@ -80,19 +134,19 @@ async function follow(file: string, from: number, fromIno: number, show: (line: 
     if (stat.ino !== ino || stat.size < offset) {
       ino = stat.ino
       offset = 0
-      partial = ''
+      partial = Buffer.alloc(0)
     }
     if (stat.size === offset) continue
-    const buffer = Buffer.alloc(stat.size - offset)
     const fd = fs.openSync(file, 'r')
+    let added: Buffer
     try {
-      fs.readSync(fd, buffer, 0, buffer.length, offset)
+      added = Buffer.concat([partial, readAt(fd, offset, stat.size)])
     } finally {
       fs.closeSync(fd)
     }
     offset = stat.size
-    const lines = (partial + buffer.toString('utf8')).split('\n')
-    partial = lines.pop() ?? ''
-    for (const line of lines) print(show(line))
+    const complete = added.lastIndexOf(NEWLINE) + 1
+    partial = added.subarray(complete)
+    for (const line of linesOf(added.toString('utf8', 0, complete))) print(show(line))
   }
 }

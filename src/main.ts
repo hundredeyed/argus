@@ -7,7 +7,6 @@ import { parseArgs } from 'node:util'
 
 import { prepareDefaults, readConfig } from './config.ts'
 import { StartError, messageOf } from './errors.ts'
-import { serve } from './serve.ts'
 import { readOrCreateToken } from './token.ts'
 
 const USAGE = 'usage: node src/main.ts [serve | token | init] [--config <path>]'
@@ -43,6 +42,8 @@ async function main(): Promise<void> {
   const { command, configPath } = parse(process.argv.slice(2))
   try {
     if (command === 'serve') {
+      // Imported here, so that token and init do not load Fastify and the store clients.
+      const { serve } = await import('./serve.ts')
       await serve({ path: configPath, cwd: process.cwd(), env: process.env })
       return
     }

@@ -12,6 +12,7 @@ import type { Config } from '../../src/config.ts'
 import { codeOf } from '../../src/errors.ts'
 import { readOrCreateToken } from '../../src/token.ts'
 import { fetchStatus, serverUrl } from './client.ts'
+import { logFile } from './logs.ts'
 import { CliError, field, moduleTable, paint, print, tilde } from './output.ts'
 import { nameOf, needsOf, plan } from './plan.ts'
 
@@ -30,7 +31,6 @@ export interface Daemon {
   startedAt: string
 }
 
-export const logFile = (stateDir: string): string => path.join(stateDir, 'server.log')
 const pidFile = (stateDir: string): string => path.join(stateDir, 'server.pid')
 
 function readDaemon(stateDir: string): Daemon | null {
