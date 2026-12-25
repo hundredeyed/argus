@@ -39,7 +39,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7700/core/status
 ```
 
 ```json
-{"version":"0.2.5","stores":{"postgres":false,"redis":false},"modules":[
+{"version":"0.2.6","stores":{"postgres":false,"redis":false},"modules":[
   {"name":"hello","folder":"hello","version":"0.2.1","state":"running","needs":{"modules":[],"stores":[]}},
   {"name":"notes","folder":"notes","version":"0.2.1","state":"failed","needs":{"modules":["hello"],"stores":["postgres"]},"error":"needs postgres, which is not enabled"}]}
 ```
@@ -203,23 +203,11 @@ The restart is in place: the server stops as on a signal (`onClose` hooks run), 
 
 ## The modules
 
-Two modules come with the server, in `modules/`; more live in repositories of their own and are installed with `argus install` (see "The argus command"). Each is described in full by its `MODULE.md` and by `argus skill <module>`.
+Choose a module from the [module catalog](https://argx.dev/modules). Copy its Git URL and run `npx argus install <repository-url>` from the Argus repository root.
 
-- **`hello`** and **`notes`**: the worked examples for module authors: a greeting and an echo WebSocket, and notes kept in Postgres.
+Restart Argus to load the module. Run `npx argus status` to check that it started and `npx argus skill <module>` to see its documentation and endpoints.
 
-Installed with `argus install`, each from its own repository at [hundredeyed](https://github.com/hundredeyed):
-
-- **`terminals`** ([argus-terminals](https://github.com/hundredeyed/argus-terminals)): terminals that stay alive, from [herdr-core](https://github.com/herdrdev/herdr-core), every herdr-core method a route, and the ACP agents that work in them. It needs herdr-core running.
-- **`files`** ([argus-files](https://github.com/hundredeyed/argus-files)): folders, files and their git changes on any machine herdr-core reaches. It needs `terminals`.
-- **`journal`** ([argus-journal](https://github.com/hundredeyed/argus-journal)): a record of the prompts sent to AI agents and of their answers, in Postgres, the ACP agents' conversations among them. It needs `terminals` and Postgres.
-- **`workspaces`** ([argus-workspaces](https://github.com/hundredeyed/argus-workspaces)): workspaces from [hvm](https://github.com/kenaucly/hvm), on this machine or any host hvm reaches over ssh: applied from `hvm.yaml` and a Dockerfile, started, stopped, snapshotted, with commands and a terminal in them.
-
-```sh
-argus install hundredeyed/argus-terminals
-argus install hundredeyed/argus-files
-argus install hundredeyed/argus-journal
-argus install hundredeyed/argus-workspaces
-```
+For examples that ship with the core, see [hello](../modules/hello/MODULE.md) and [notes](../modules/notes/MODULE.md).
 
 ## The argus command
 
@@ -309,18 +297,22 @@ When the server of the config is running, `argus modules` marks each module it d
 
 After a change, `enable` and `disable` end by saying what applies it: `↻ restart needed to apply it: argus restart` for a server `argus start` started, a note to stop and start again a server started some other way, or that no server runs. With `autoRestart` on they restart the background server themselves and print the new module table. `argus settings` lists the settings of `argus` (for now only `autoRestart`, off by default), `argus settings autoRestart` shows one, and `argus settings autoRestart on` sets it in the config file; a setting at its default is left out of the file.
 
-**Modules from their own repositories.** A module may live in a git repository of its own, named `argus-<module>` (for example `hundredeyed/argus-terminals`), its versions being the repository's tags `v<version>`, each holding that version in its `package.json`. `argus install` clones one into the modules folder, as vim's plugin managers clone a plugin into `pack/`, and records where it came from in the config; the core's git ignores what it installs (`.gitignore`: everything in `modules/` but the core's own).
+**Installing from Git**
+
+`argus install` clones a repository into `modules/` and records its source in the config. Each release tag follows the form `v<version>` and must match the version in the module's `package.json`.
+
+The following examples use a placeholder repository. The `owner/repo` shorthand uses GitHub over SSH. You can also supply a Git URL or a local path.
 
 ```sh
-argus install hundredeyed/argus-terminals          # the newest version (GitHub over ssh; a git URL or a path work too)
-argus install hundredeyed/argus-journal@0.1.0      # exactly this one: pinned, update leaves it
-argus install hundredeyed/argus-files@^0.1         # the newest 0.1.x, now and on every update
-argus install hundredeyed/argus-files@main         # a branch, followed by update
-argus install                                      # every module the config records: a new machine
+argus install owner/argus-demo          # newest compatible release
+argus install owner/argus-demo@0.1.0    # pin an exact version
+argus install owner/argus-demo@^0.1     # follow compatible 0.1.x releases
+argus install owner/argus-demo@main     # follow a branch
+argus install                           # install all modules recorded in the config
 ```
 
 ```json
-"modules": { "terminals": { "source": "hundredeyed/argus-terminals" }, "files": { "source": "hundredeyed/argus-files@^0.1" } }
+{ "modules": { "demo": { "source": "owner/argus-demo@^0.1" } } }
 ```
 
 Nothing is installed or updated that would break what is there. A version is taken only when this core is one its `argus.core` takes in, the modules it needs are there in versions it takes, and every module already there that needs it takes its version; then it must pass `argus check`, or the version there before stays. `install` takes the newest version that fits and names the newer ones it passed over, with why; when none fits it changes nothing, and a missing module it needs is named with the command that installs it. `argus update` does the same for every installed module, moving two together when they only work in their new versions together; a module that cannot move stays, with the reasons under it. `--dry-run` only says:
